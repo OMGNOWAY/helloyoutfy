@@ -9110,10 +9110,13 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
                     el.pendingLayoutOffsets?.clear();
                     return;
                 }
-                const top = this.getFullscreenAmScrollTop(container, line);
                 const last = this._miniNativeTarget;
-                if (!pending && last?.el === el && last.line === line && Math.abs(last.top-top)<1 &&
-                    (el.lineSprings?.size || Math.abs(container.scrollTop-top)<1)) return;
+                // Skip duplicate geometry reads while an existing native spring
+                // already targets this line. A changed layout must still flush.
+                if (!pending && last?.el === el && last.line === line && el.lineSprings?.size) return;
+                const top = this.getFullscreenAmScrollTop(container, line);
+                if (!pending && last?.el === el && last.line === line &&
+                    Math.abs(last.top-top)<1 && Math.abs(container.scrollTop-top)<1) return;
                 this._miniNativeTarget = {el,line,top};
                 // Let the original renderer consume its offsets and run its
                 // native staggered line animations. No competing smooth scroll.
@@ -9150,7 +9153,13 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         if (wasConnected) {
             const host = el.parentElement;
             el.remove();
-            if (host) { host.textContent = ''; host.scrollTop = 0; delete host.dataset.followAfter; }
+            if (host) {
+                host.textContent = ''; host.scrollTop = 0; delete host.dataset.followAfter;
+                if (host.id === 'playerEmbedLyricsContent') {
+                    const resume = document.getElementById('miniBigLyricsResume');
+                    if (resume) resume.hidden = true;
+                }
+            }
         }
     }
 
@@ -11511,7 +11520,7 @@ const PlayerEmbed = (function () {
     embedLyrics.dataset.followAfter = String(Number.MAX_SAFE_INTEGER);
     if (miniResume) miniResume.hidden = false;
     if (el?.parentElement === embedLyrics && !el.cachedIsUnsynced) {
-      el.cancelLineScrollAnimation?.();
+      if (el.autoScroll !== false) el.cancelLineScrollAnimation?.();
       el.pendingLayoutOffsets?.clear();
       clearTimeout(el.userScrollTimeoutId);
       el.userScrollTimeoutId = undefined;
