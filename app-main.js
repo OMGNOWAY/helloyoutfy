@@ -6,6 +6,7 @@ const CHANGELOG_DATA = {
     `The app should be less laggy now..! (<(you can always turn on performance mode if its laggy)>)`,
     `Added settings page to the big lyrics`,
     `Fixed the volume and song progress sliders (<(so they actually slide now)>)`,
+    `Made it so when you change the song cover, name, or artist, it actually saves.`
   ],
   "Release 1.5": [
     `Redesigned the big lyrics view with an updated layout and visuals`
@@ -1468,6 +1469,7 @@ class StreamingAudioManager {
     this.db = null;
     this.currentTrackId = null;
     this.activeURLs = new Set();
+    this.folderSources = new WeakMap();
     this.isInitialized = false;
     this.initPromise = null;
     this.dbReady = false;
@@ -1617,6 +1619,39 @@ class StreamingAudioManager {
     }
     if (track.type === 'local' && track.idbId) return await this.createStreamingURL(track.idbId);
     return track.src;
+  }
+
+  setPlaybackSource(element, track, url) {
+    element.src = url;
+    if (track.type === 'folder' && track.fileHandle) {
+      this.folderSources.set(element, { handle: track.fileHandle, url });
+    } else {
+      this.folderSources.delete(element);
+    }
+  }
+
+  async refreshFolderPlayback(track) {
+    // Saving invalidates File snapshots behind existing object URLs.
+    let file;
+    for (const element of [audio, audio2]) {
+      const source = this.folderSources.get(element);
+      if (source?.handle !== track.fileHandle || source.url !== element.src) continue;
+      file ??= await track.fileHandle.getFile();
+      if (element.src !== source.url) continue;
+
+      const position = element.currentTime;
+      const rate = element.playbackRate;
+      const wasPlaying = !element.paused;
+      this.setPlaybackSource(element, track, URL.createObjectURL(file));
+      element.currentTime = position;
+      element.playbackRate = rate;
+      URL.revokeObjectURL(source.url);
+      if (wasPlaying) {
+        void element.play().catch(error => {
+          if (error.name !== 'AbortError') console.warn('Could not resume edited track:', error);
+        });
+      }
+    }
   }
 }
 
@@ -3173,7 +3208,7 @@ isPlaying2 = false;
       const audioSrc = await streamingManager.prepareTrackForPlayback(nextTrack);
       if (stale()) return;
 
-      fadingIn.src = audioSrc;
+      streamingManager.setPlaybackSource(fadingIn, nextTrack, audioSrc);
       fadingIn.currentTime = 0;
       fadingOut.playbackRate = playbackSpeed;
       fadingIn.playbackRate = playbackSpeed;
@@ -3493,7 +3528,7 @@ async function playTrackAtIndex(where, a, index) {
 
     const audioSrc = await streamingManager.prepareTrackForPlayback(track);
     if (stale()) return;
-    a.src = audioSrc;
+    streamingManager.setPlaybackSource(a, track, audioSrc);
     a.currentTime = where;
     lyricsManager?.finishTrackPlayback(track, request);
     a.playbackRate = playbackSpeed;
@@ -4204,7 +4239,161 @@ function queueDragEnd(e) {
 // TRACK MANAGER — file import, metadata, info modal, duplicates
 // ============================================================================
 
+const writeMp3Tags = (() => {
+  // Patch ID3 tags without decoding audio or reserializing unrelated frames.
+  const textFrames = { title: 'TIT2', artist: 'TPE1', album: 'TALB' };
+  const legacyOffsets = { title: 3, artist: 33, album: 63 };
+  const encoder = new TextEncoder();
+
+  function readSize(bytes, offset, width) {
+    let value = 0;
+    for (let i = offset; i < offset + 4; i++) {
+      if (bytes[i] >= 2 ** width) throw new Error('The MP3 has an invalid tag size.');
+      value = value * 2 ** width + bytes[i];
+    }
+    return value;
+  }
+
+  function writeSize(bytes, offset, value, width) {
+    if (value >= 2 ** (width * 4)) throw new Error('The MP3 tags are too large to save.');
+    for (let i = offset + 3; i >= offset; i--) {
+      bytes[i] = value % 2 ** width;
+      value = Math.floor(value / 2 ** width);
+    }
+  }
+
+  function textPayload(value, version) {
+    if (version === 4) return new Blob([Uint8Array.of(3), encoder.encode(value)]);
+
+    const bytes = new Uint8Array(3 + value.length * 2);
+    bytes.set([1, 0xff, 0xfe]); // ID3v2.3 UTF-16 with a little-endian BOM.
+    const view = new DataView(bytes.buffer);
+    for (let i = 0; i < value.length; i++) view.setUint16(3 + i * 2, value.charCodeAt(i), true);
+    return new Blob([bytes]);
+  }
+
+  function makeFrame(id, payload, version) {
+    const header = new Uint8Array(10);
+    header.set(encoder.encode(id));
+    writeSize(header, 4, payload.size, version === 4 ? 7 : 8);
+    return new Blob([header, payload]);
+  }
+
+  function isFrontCover(frame) {
+    if (frame[9] !== 0) throw new Error('The existing cover uses an unsupported MP3 tag format.');
+    const mimeEnd = frame.indexOf(0, 11);
+    if (mimeEnd === -1 || mimeEnd + 1 >= frame.length) throw new Error('The MP3 has an invalid picture tag.');
+    return frame[mimeEnd + 1] === 3;
+  }
+
+  function patchTag(body, version, edits, cover) {
+    const replacements = new Map();
+    for (const [field, id] of Object.entries(textFrames)) {
+      if (Object.hasOwn(edits, field)) {
+        replacements.set(id, makeFrame(id, textPayload(edits[field], version), version));
+      }
+    }
+    if (cover) {
+      const picture = new Blob([Uint8Array.of(0), encoder.encode(cover.type), Uint8Array.of(0, 3, 0), cover]);
+      replacements.set('APIC', makeFrame('APIC', picture, version));
+    }
+
+    // Put the new front cover before any other pictures for readers that display the first APIC.
+    const frames = [...replacements.values()];
+    let offset = 0;
+    while (offset < body.length && body[offset] !== 0) {
+      const id = String.fromCharCode(...body.subarray(offset, offset + 4));
+      if (offset + 10 > body.length || !/^[A-Z0-9]{4}$/.test(id)) {
+        throw new Error('The MP3 has an invalid tag frame.');
+      }
+      const end = offset + 10 + readSize(body, offset + 4, version === 4 ? 7 : 8);
+      if (end > body.length) throw new Error('The MP3 has an incomplete tag frame.');
+      const frame = body.subarray(offset, end);
+      if (!replacements.has(id) || (id === 'APIC' && !isFrontCover(frame))) frames.push(frame);
+      offset = end;
+    }
+    if (body.subarray(offset).some(byte => byte !== 0)) throw new Error('The MP3 has invalid tag padding.');
+
+    // Reuse available padding so small edits can keep the audio at its original offset.
+    const padding = Math.max(0, body.length - frames.reduce((size, frame) => size + (frame.size ?? frame.length), 0));
+    const header = Uint8Array.of(0x49, 0x44, 0x33, version, 0, 0, 0, 0, 0, 0);
+    const updated = new Blob([...frames, new Uint8Array(padding)]);
+    writeSize(header, 6, updated.size, 7);
+    return new Blob([header, updated]);
+  }
+
+  async function buildMp3(file, edits, cover) {
+    if (!/\.mp3$/i.test(file.name)) throw new Error('Writing tags to the original file is supported for MP3s only.');
+    if (cover && (!/^image\/[a-z0-9.+-]+$/i.test(cover.type) || !cover.size)) {
+      throw new Error('Choose a valid image for the cover.');
+    }
+
+    const tags = [];
+    let audioStart = 0;
+    let header = new Uint8Array(await file.slice(0, 10).arrayBuffer());
+    while (header[0] === 0x49 && header[1] === 0x44 && header[2] === 0x33) {
+      const version = header[3];
+      if (header.length < 10 || (version !== 3 && version !== 4) || header[4] !== 0 || header[5] !== 0) {
+        throw new Error('This MP3 uses an unsupported ID3 tag layout.');
+      }
+      const end = audioStart + 10 + readSize(header, 6, 7);
+      if (end > file.size) throw new Error('The MP3 has an incomplete ID3 tag.');
+      const body = new Uint8Array(await file.slice(audioStart + 10, end).arrayBuffer());
+      tags.push(patchTag(body, version, edits, cover));
+      audioStart = end;
+      header = new Uint8Array(await file.slice(audioStart, audioStart + 10).arrayBuffer());
+    }
+
+    if (header.length < 4 || header[0] !== 0xff || (header[1] & 0xe6) !== 0xe2 ||
+        (header[1] & 0x18) === 0x08 || (header[2] & 0xf0) === 0xf0 || (header[2] & 0x0c) === 0x0c) {
+      throw new Error('The file does not have a recognizable MP3 audio header.');
+    }
+
+    const legacy = new Uint8Array(await file.slice(-128).arrayBuffer());
+    const hasLegacyTag = legacy.length === 128 && legacy[0] === 0x54 && legacy[1] === 0x41 && legacy[2] === 0x47;
+    if (tags.length === 0) {
+      const initial = {};
+      if (hasLegacyTag) {
+        for (const [field, start] of Object.entries(legacyOffsets)) {
+          initial[field] = String.fromCharCode(...legacy.subarray(start, start + 30)).replace(/\0.*$/, '').trimEnd();
+        }
+      }
+      tags.push(patchTag(new Uint8Array(), 3, { ...initial, ...edits }, cover));
+    }
+    if (!hasLegacyTag) return new Blob([...tags, file.slice(audioStart)], { type: file.type });
+
+    // Keep existing ID3v1 text fields in sync for players that still read them.
+    for (const [field, start] of Object.entries(legacyOffsets)) {
+      if (!Object.hasOwn(edits, field)) continue;
+      legacy.fill(0, start, start + 30);
+      const chars = Array.from(edits[field]).slice(0, 30);
+      legacy.set(chars.map(char => char.codePointAt(0) <= 255 ? char.codePointAt(0) : 0x3f), start);
+    }
+    return new Blob([...tags, file.slice(audioStart, file.size - 128), legacy], { type: file.type });
+  }
+
+  return async function writeMp3Tags(handle, edits, cover) {
+    const original = await handle.getFile();
+    const updated = await buildMp3(original, edits, cover);
+    const writable = await handle.createWritable({ mode: 'exclusive' });
+    try {
+      const current = await handle.getFile();
+      if (current.size !== original.size || current.lastModified !== original.lastModified) {
+        throw new Error('The file changed while preparing the save. Try again.');
+      }
+      await writable.write(updated);
+      await writable.close();
+      return updated.size;
+    } catch (error) {
+      await writable.abort().catch(() => {});
+      throw error;
+    }
+  };
+})();
+
 class TrackManager {
+  static savingTracks = new Set();
+
   static async processAudioFile(file) {
     const metadata = await TrackManager.extractMetadata(file);
     return {
@@ -4255,12 +4444,18 @@ class TrackManager {
 
     const stats = Stats.getStats();
     const trackStats = stats.trackStats[trackUid] || { plays: 0, totalTime: 0 };
-    const modal = Utils.createModal('Track Info', true);
+    let pendingCover = null;
+    let previewUrl = '';
+    const modal = Utils.createModal('Track Info', true, () => URL.revokeObjectURL(previewUrl));
+    const onDisk = track.type === 'folder' && Boolean(track.fileHandle);
+    const mp3 = /\.mp3$/i.test(track.fileHandle?.name || track._fileName || '');
 
     modal.body.innerHTML = `
       <div class="track-info-modal dialog-stack">
         <div class="track-info-header dialog-card">
-          <img src="${track.albumArt || ''}" class="track-info-cover" id="trackInfoCover" style="cursor:pointer;" title="Click to change cover">
+          <button type="button" data-change-cover aria-label="Change cover art" title="Change cover art" style="padding:0;border:0;background:none;cursor:pointer;flex-shrink:0;">
+            <img class="track-info-cover" id="trackInfoCover" alt="">
+          </button>
           <div class="track-info-details">
             <h3>${Utils.escapeHtml(track.title || 'Unknown')}</h3>
             <p>Artist: ${Utils.escapeHtml(track.artist || 'Unknown')}</p>
@@ -4272,44 +4467,133 @@ class TrackManager {
         <div class="track-info-stats dialog-card">
           <div class="stat-item"><div class="stat-value">${trackStats.plays}</div><div class="stat-label">Plays</div></div>
           <div class="stat-item"><div class="stat-value">${Utils.formatTime(trackStats.totalTime)}</div><div class="stat-label">Listen Time</div></div>
-          <div class="stat-item"><div class="stat-value">${track.fileSize ? Utils.formatFileSize(track.fileSize) : 'N/A'}</div><div class="stat-label">Size</div></div>
+          <div class="stat-item"><div class="stat-value" data-track-size>${track.fileSize ? Utils.formatFileSize(track.fileSize) : 'N/A'}</div><div class="stat-label">Size</div></div>
         </div>
-        <section class="dialog-card">
+        <form class="dialog-card" data-track-editor>
           <h3 class="dialog-card-title">Edit Metadata</h3>
-          <div class="form-group"><label class="form-label" for="editTitle">Title</label><input type="text" class="form-input" id="editTitle" value="${Utils.escapeHtml(track.title || '')}"></div>
-          <div class="form-group"><label class="form-label" for="editArtist">Artist</label><input type="text" class="form-input" id="editArtist" value="${Utils.escapeHtml(track.artist || '')}"></div>
-          <div class="form-group"><label class="form-label" for="editAlbum">Album</label><input type="text" class="form-input" id="editAlbum" value="${Utils.escapeHtml(track.album || '')}"></div>
+          <div class="form-group"><label class="form-label" for="editTitle">Title</label><input type="text" class="form-input" id="editTitle"></div>
+          <div class="form-group"><label class="form-label" for="editArtist">Artist</label><input type="text" class="form-input" id="editArtist"></div>
+          <div class="form-group"><label class="form-label" for="editAlbum">Album</label><input type="text" class="form-input" id="editAlbum"></div>
+          <input type="file" accept="image/*" data-cover-file hidden>
+          <p class="dialog-card-description">${onDisk
+            ? (mp3 ? 'Edits are saved to the original MP3.' : 'Writing to the original file is supported for MP3s only.')
+            : 'Edits apply in Youtify only.'}</p>
           <div class="dialog-actions">
-            <button class="btn primary" onclick="saveTrackInfo('${track.uid}')">Save Changes</button>
-            <button class="btn secondary" onclick="findDuplicates('${track.uid}')">Find Duplicates</button>
+            <button class="btn primary" type="submit">Save Changes</button>
+            <button class="btn secondary" type="button" onclick="findDuplicates('${track.uid}')">Find Duplicates</button>
           </div>
-        </section>
+          <p class="dialog-card-description" data-save-status role="status"></p>
+        </form>
       </div>`;
 
-    document.getElementById('trackInfoCover').onclick = () => {
-      const input = document.createElement('input');
-      input.type = 'file'; input.accept = 'image/*';
-      input.onchange = (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = (ev) => { track.albumArt = ev.target.result; document.getElementById('trackInfoCover').src = ev.target.result; TrackManager.saveChanges(track); };
-        reader.readAsDataURL(file);
-      };
-      input.click();
-    };
+    const form = modal.body.querySelector('[data-track-editor]');
+    const coverButton = modal.body.querySelector('[data-change-cover]');
+    const coverImage = coverButton.querySelector('img');
+    const coverInput = form.querySelector('[data-cover-file]');
+    const saveButton = form.querySelector('[type="submit"]');
+    const status = form.querySelector('[data-save-status]');
+    const inputs = { title: form.querySelector('#editTitle'), artist: form.querySelector('#editArtist'), album: form.querySelector('#editAlbum') };
+    const saved = {};
+    for (const [field, input] of Object.entries(inputs)) {
+      input.value = track[field] || '';
+      saved[field] = input.value;
+    }
+    coverImage.src = track.albumArt || '';
+
+    coverButton.addEventListener('click', () => coverInput.click());
+    coverInput.addEventListener('change', () => {
+      const file = coverInput.files[0];
+      coverInput.value = '';
+      if (!file || saveButton.disabled) return;
+      if (!file.type.startsWith('image/') || !file.size) {
+        status.textContent = 'Choose a valid image for the cover.';
+        return;
+      }
+      URL.revokeObjectURL(previewUrl);
+      pendingCover = file;
+      previewUrl = URL.createObjectURL(file);
+      coverImage.src = previewUrl;
+      status.textContent = '';
+    });
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const edits = Object.fromEntries(Object.entries(inputs)
+        .filter(([field, input]) => input.value !== saved[field])
+        .map(([field, input]) => [field, input.value]));
+      if (saveButton.disabled || TrackManager.savingTracks.has(track.uid)) return;
+      if (!Object.keys(edits).length && !pendingCover) {
+        status.textContent = 'No changes to save.';
+        return;
+      }
+
+      const controls = [saveButton, coverButton, ...Object.values(inputs)];
+      controls.forEach(control => { control.disabled = true; });
+      TrackManager.savingTracks.add(track.uid);
+      status.textContent = 'Saving…';
+      try {
+        await TrackManager.saveInfo(track, edits, pendingCover);
+        Object.assign(saved, edits);
+        pendingCover = null;
+        coverImage.src = track.albumArt || '';
+        URL.revokeObjectURL(previewUrl);
+        previewUrl = '';
+        modal.body.querySelector('.track-info-details h3').textContent = track.title || 'Unknown';
+        const [artistLabel, albumLabel] = modal.body.querySelectorAll('.track-info-details p');
+        artistLabel.textContent = `Artist: ${track.artist || 'Unknown'}`;
+        albumLabel.textContent = `Album: ${track.album || 'Unknown'}`;
+        if (track.fileSize) modal.body.querySelector('[data-track-size]').textContent = Utils.formatFileSize(track.fileSize);
+        status.textContent = onDisk ? 'Saved to the original MP3.' : 'Saved in Youtify.';
+        toast(status.textContent);
+      } catch (error) {
+        const message = {
+          NotAllowedError: 'Allow write access to save changes to the original file.',
+          SecurityError: 'Write access is unavailable. Reopen the folder and try again.',
+          NotFoundError: 'The original file could not be found. Reopen the folder and try again.',
+          NoModificationAllowedError: 'The file is busy. Try saving again.'
+        }[error.name];
+        status.textContent = message || (error instanceof DOMException ? 'Could not write the file. Try again.' : error.message);
+        toast(status.textContent);
+      } finally {
+        TrackManager.savingTracks.delete(track.uid);
+        controls.forEach(control => { control.disabled = false; });
+      }
+    });
   }
 
-  static saveInfo(trackUid) {
-    const track = tracks.find(t => t.uid === trackUid) || queue.find(t => t.uid === trackUid);
-    if (!track) return;
-    track.title  = document.getElementById('editTitle').value;
-    track.artist = document.getElementById('editArtist').value;
-    track.album  = document.getElementById('editAlbum').value;
+  static async saveInfo(track, edits, cover) {
+    const handle = track.type === 'folder' ? track.fileHandle : null;
+    if (handle) {
+      if (!/\.mp3$/i.test(handle.name)) throw new Error('Writing tags to the original file is supported for MP3s only.');
+      if (await handle.requestPermission({ mode: 'readwrite' }) !== 'granted') {
+        throw new DOMException('Write access denied.', 'NotAllowedError');
+      }
+    }
+
+    const changes = { ...edits };
+    if (cover) {
+      changes.albumArt = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('Could not read the selected cover.'));
+        reader.readAsDataURL(cover);
+      });
+    }
+    if (handle) {
+      changes.fileSize = await writeMp3Tags(handle, edits, cover);
+    }
+
+    Object.assign(track, changes);
     TrackManager.saveChanges(track);
-    QueueManager.render();
-    updatePlayerUI(track);
-    toast('Track info updated');
+    if (handle) {
+      void streamingManager.refreshFolderPlayback(track).catch(error => console.warn('Could not refresh edited track playback:', error));
+    }
+    try {
+      QueueManager.render();
+      if (queue[currentTrackIndex]?.uid === track.uid) updatePlayerUI(track);
+    } catch (error) {
+      console.error('Could not refresh track display:', error);
+    }
   }
 
   static saveChanges(track) {
@@ -4356,7 +4640,6 @@ class TrackManager {
 
 // Legacy wrappers
 const openTrackInfo   = (...args) => TrackManager.openInfo(...args);
-const saveTrackInfo   = (...args) => TrackManager.saveInfo(...args);
 const findDuplicates  = (...args) => TrackManager.findDuplicates(...args);
 const mergeTracks     = (...args) => TrackManager.merge(...args);
 const deleteTrack     = (...args) => TrackManager.delete(...args);
