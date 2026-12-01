@@ -11443,7 +11443,19 @@ const PlayerEmbed = (function () {
   }
   miniSettings?.addEventListener('click', () => FullLyricsPlayer.openSettings());
   miniResume?.addEventListener('click', resumeMiniLyrics);
-  embedLyrics?.addEventListener('wheel', pauseMiniFollow, {capture:true,passive:true});
+  embedLyrics?.addEventListener('wheel', event => {
+    if (!embedLyrics.hasAttribute('data-dev-big-lyrics') || event.ctrlKey) return;
+    pauseMiniFollow(event);
+    const el = lyricsManager?.amEl;
+    const container = el?.parentElement === embedLyrics && el.shadowRoot?.querySelector('.lyrics-container');
+    if (!container || container.scrollHeight <= container.clientHeight) return;
+    // Route the wheel to the actual shadow-DOM scroller instead of letting
+    // the fullscreen spring or the outer panel consume the wheel event.
+    event.preventDefault();
+    event.stopPropagation();
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? container.clientHeight : 1;
+    container.scrollTop += event.deltaY * unit;
+  }, {capture:true,passive:false});
   embedLyrics?.addEventListener('touchmove', pauseMiniFollow, {capture:true,passive:true});
 
   function isEmbedActive() {
