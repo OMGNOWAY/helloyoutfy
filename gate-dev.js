@@ -262,12 +262,10 @@ function setupLayoutEditor() {
     if (recovery) recovery.hidden = true;
   };
   function fit(rect) {
-    const w = clamp(rect.w, .02, 2), h = clamp(rect.h, .02, 2);
-    // Only a small retrievable strip must remain visible. The element itself
-    // can cross every edge; size never limits movement inside the canvas.
-    const v = viewport();
-    const gripX = Math.min(w, 24 / v.w), gripY = Math.min(h, 24 / v.h);
-    return {x:clamp(rect.x,gripX-w,1-gripX), y:clamp(rect.y,gripY-h,1-gripY), w, h, z:clamp(Math.round(rect.z || 0),0,7), hidden:rect.hidden === true};
+    // Bound the complete rectangle to the actual viewport, with zero inset.
+    // This also repairs layouts and presets saved with off-screen coordinates.
+    const w = clamp(rect.w, .02, 1), h = clamp(rect.h, .02, 1);
+    return {x:clamp(rect.x,0,1-w), y:clamp(rect.y,0,1-h), w, h, z:clamp(Math.round(rect.z || 0),0,7), hidden:rect.hidden === true};
   }
   function normalizeLayout(data) {
     if (!parts.every(([id]) => ["x","y","w","h","z"].every(prop => Number.isFinite(data?.[id]?.[prop])))) return null;
@@ -421,10 +419,13 @@ function setupLayoutEditor() {
   }
   function change(id, base, dx, dy, resize) {
     const r = {...base};
-    const v = viewport();
+    const bounds = dialog.getBoundingClientRect();
+    const v = bounds.width && bounds.height ? {w:bounds.width,h:bounds.height} : viewport();
     if (resize) {
-      r.w = clamp(base.w+dx/v.w,Math.max(.02,Math.min(.1,56/v.w)),2);
-      r.h = clamp(base.h+dy/v.h,Math.max(.02,Math.min(.1,30/v.h)),2);
+      // Keep the top-left anchor fixed and stop resizing at the screen edge.
+      const maxW = Math.max(.02,1-base.x), maxH = Math.max(.02,1-base.y);
+      r.w = clamp(base.w+dx/v.w,Math.min(maxW,Math.max(.02,Math.min(.1,56/v.w))),maxW);
+      r.h = clamp(base.h+dy/v.h,Math.min(maxH,Math.max(.02,Math.min(.1,30/v.h))),maxH);
     } else {
       r.x += dx/v.w; r.y += dy/v.h;
       if (snap.checked) {
