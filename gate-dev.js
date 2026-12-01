@@ -219,6 +219,124 @@ function loadScript(src) {
     document.head.appendChild(s);
   });
 }
+function setupLayoutEditor() {
+  const editor = document.getElementById("devLayoutEditor");
+  if (!editor || editor.dataset.ready) return;
+  const key = "youtify.dev.layout.v1";
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
+  const groups = [
+    ["Navigation", "#sidebar .nav", [
+      ["Home", '[data-view="home"]'], ["Search YouTube", '[data-view="search"]'],
+      ["Downloads", '[data-view="downloads"]'], ["Stats", '[data-view="stats"]'],
+      ["Albums", '[data-view="albums"]'], ["Playlists", '[data-view="playlists"]']
+    ]],
+    ["Playback buttons", "#player .player-controls", [
+      ["Shuffle", "#shuffleBtn"], ["Previous", '[onclick^="previousTrack"]'],
+      ["Play / pause", "#playPauseBtn"], ["Next", '[onclick^="nextTrack"]'], ["Repeat", "#repeatBtn"]
+    ]],
+    ["Home", "#homeView", [["Now playing", ".ios-home-hero"], ["Songs", ".queue-container"]]]
+  ];
+  const state = {};
+  const resets = [];
+  const status = editor.querySelector("output");
+  function persist(message) {
+    try {
+      localStorage.setItem(key, JSON.stringify(state));
+      status.textContent = message;
+    } catch { status.textContent = "Layout applied for this session. Storage is unavailable."; }
+  }
+  for (const [group, selector, items] of groups) {
+    const defaults = items.map(([name]) => name);
+    const prior = Array.isArray(saved?.[group]) ? saved[group] : [];
+    const order = [...new Set([...prior.filter(name => defaults.includes(name)), ...defaults])];
+    state[group] = order;
+    // Keep unrelated children in their original slots and retain all live event handlers.
+    function apply() {
+      const container = document.querySelector(selector);
+      if (!container) return;
+      const nodes = new Map(items.map(([name, query]) => [name, container.querySelector(":scope > " + query)]));
+      if ([...nodes.values()].some(node => !node)) return;
+      const slots = [...container.children].filter(node => [...nodes.values()].includes(node))
+        .map(node => container.insertBefore(document.createComment("layout"), node));
+      slots.forEach((slot, i) => slot.replaceWith(nodes.get(order[i])));
+    }
+    if (order.some((name, i) => name !== defaults[i])) apply();
+    if (selector === "#homeView") {
+      const main = document.getElementById("mainContent");
+      if (main) new MutationObserver(() => {
+        if (order.some((name, i) => name !== defaults[i])) apply();
+      }).observe(main, {childList: true});
+    }
+    const heading = document.createElement("h5");
+    heading.textContent = group;
+    const list = document.createElement("div");
+    list.className = "dev-layout-list";
+    editor.querySelector(".dev-layout-groups").append(heading, list);
+    function move(name, to) {
+      const from = order.indexOf(name);
+      if (to < 0 || to >= order.length || from === to) return;
+      order.splice(to, 0, order.splice(from, 1)[0]);
+      apply();
+      render();
+      persist(name + " moved to position " + (to + 1) + ".");
+    }
+    function render() {
+      list.replaceChildren();
+      for (const [index, name] of order.entries()) {
+        const row = document.createElement("div");
+        row.className = "dev-layout-row";
+        const handle = document.createElement("span");
+        handle.className = "dev-layout-handle";
+        handle.textContent = "⠿  " + name;
+        let target = index;
+        function highlight(event) {
+          const hit = document.elementFromPoint(event.clientX, event.clientY)?.closest(".dev-layout-row");
+          const next = [...list.children].indexOf(hit);
+          target = next;
+          for (const item of list.children) item.classList.toggle("drop-target", item === hit && next !== index);
+        }
+        handle.onpointerdown = event => {
+          if (!event.isPrimary || event.button !== 0) return;
+          handle.setPointerCapture(event.pointerId);
+        };
+        handle.onpointermove = event => {
+          if (handle.hasPointerCapture(event.pointerId)) highlight(event);
+        };
+        handle.onpointerup = event => {
+          if (!handle.hasPointerCapture(event.pointerId)) return;
+          highlight(event);
+          move(name, target);
+        };
+        handle.onlostpointercapture = () => list.querySelector(".drop-target")?.classList.remove("drop-target");
+        row.append(handle);
+        for (const [delta, arrow, direction] of [[-1, "↑", "up"], [1, "↓", "down"]]) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "btn secondary";
+          button.textContent = arrow;
+          button.setAttribute("aria-label", "Move " + name + " " + direction);
+          button.disabled = index + delta < 0 || index + delta >= order.length;
+          button.onclick = () => {
+            move(name, index + delta);
+            const buttons = list.children[index + delta].querySelectorAll("button");
+            (Array.from(buttons).find(b => b.textContent === arrow && !b.disabled) || Array.from(buttons).find(b => !b.disabled))?.focus();
+          };
+          row.append(button);
+        }
+        list.append(row);
+      }
+    }
+    render();
+    resets.push(() => { order.splice(0, order.length, ...defaults); apply(); render(); });
+  }
+  editor.querySelector(".dev-layout-reset").onclick = () => {
+    resets.forEach(reset => reset());
+    persist("Default layout restored.");
+  };
+  editor.dataset.ready = "true";
+}
+
 async function loadApp() {
   showLoading("loading…");
   let insertedNodes = [];
@@ -239,6 +357,7 @@ async function loadApp() {
     document.dispatchEvent(new Event("DOMContentLoaded"));
     window.dispatchEvent(new Event("load"));
 
+    setupLayoutEditor();
     const el = $("gate");
     if (el) el.remove();
   } catch (err) {
