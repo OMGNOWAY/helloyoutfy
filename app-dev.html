@@ -2019,6 +2019,39 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
 #player #playerEmbedLyricsContent[data-dev-big-lyrics][data-dev-focus] .lyrics-line:not(.active) { opacity: .45; filter: none; }
 #player #playerEmbedLyricsContent[data-dev-big-lyrics][data-hide-past-lyrics] .lyrics-line.youtify-past-lyric { opacity: 0 !important; transition: opacity .24s ease; }
 #player #playerEmbedLyricsContent[data-dev-big-lyrics][data-hide-past-lyrics] .lyrics-line.youtify-past-lyric:is(:hover,:focus-visible) { opacity: 1 !important; }
+/* The shared provider component stays mounted but does not paint in lite mode. */
+#player #playerEmbedLyricsContent[data-dev-lite-active] { overflow: hidden !important; padding: 0 !important; }
+#player #playerEmbedLyricsContent[data-dev-lite-active] > am-lyrics { display: none !important; }
+#player #playerEmbedLyricsContent[data-dev-lite-active] .dev-lite-lyrics {
+  position: relative; box-sizing: border-box; width: 100%; height: 100%; min-height: 0;
+  overflow: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin;
+  padding: 8px 8px 0; contain: layout paint; scroll-behavior: auto;
+}
+#player #playerEmbedLyricsContent[data-dev-lite-active] .dev-lite-lyrics::after {
+  content: ""; display: block; height: min(45%, 180px); pointer-events: none;
+}
+#player #playerEmbedLyricsContent[data-dev-lite-active] .dev-lite-line {
+  color: var(--full-lyrics-muted); font-size: calc(var(--full-lyrics-size, 32px) * var(--dev-mini-font-scale, 1));
+  font-weight: 740; line-height: 1.2; letter-spacing: -.032em; overflow-wrap: anywhere;
+  margin: 0 0 calc(16px * var(--dev-mini-line-spacing, 1));
+  transition: color .18s ease, opacity .18s ease;
+}
+#player #playerEmbedLyricsContent[data-dev-lite-active] .dev-lite-line[role="button"] { cursor: pointer; }
+#player #playerEmbedLyricsContent[data-dev-lite-active] .dev-lite-line.active { color: var(--full-lyrics-ink); }
+#player #playerEmbedLyricsContent[data-dev-lite-active] .dev-lite-line.active .dev-lite-word {
+  background-image: linear-gradient(to right, var(--full-lyrics-ink) var(--dev-word-fill, 0%), var(--full-lyrics-muted) var(--dev-word-fill, 0%));
+  background-clip: text; -webkit-background-clip: text; color: transparent;
+}
+#player #playerEmbedLyricsContent[data-dev-lite-active] .dev-lite-line small { display: block; font-size: .62em; opacity: .8; }
+#player #playerEmbedLyricsContent[data-dev-lite-active][data-dev-focus] .dev-lite-line:not(.active) { opacity: .45; }
+#player #playerEmbedLyricsContent[data-dev-lite-active][data-hide-past-lyrics] .dev-lite-line.passed { opacity: 0; }
+#player #playerEmbedLyricsContent[data-dev-lite-active] .dev-lite-line:is(:hover,:focus-visible) { opacity: 1; }
+#player #playerEmbed:has([data-dev-lite-active]) { perspective: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+#player #playerEmbedStage:has([data-dev-lite-active]) { transform: none !important; transform-style: flat !important; transition: none !important; }
+#player #playerEmbedStage:has([data-dev-lite-active]) .player-embed-eq { transform: none !important; }
+#player #playerEmbedStage:has([data-dev-lite-active]):not(.flipped) .player-embed-eq,
+#player #playerEmbedStage.flipped:has([data-dev-lite-active]) .player-embed-lyrics,
+#player #playerEmbedStage.show-queue:has([data-dev-lite-active]) .player-embed-lyrics { visibility: hidden !important; pointer-events: none !important; }
 /* Large mini panels use the existing Big Lyrics presentation with local dimensions. */
 #player #playerEmbedLyricsContent[data-dev-big-lyrics] {
   --full-lyrics-ink: var(--layout-ink, var(--text-primary, #fff));
