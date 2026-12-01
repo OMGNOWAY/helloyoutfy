@@ -1997,6 +1997,12 @@ body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-track[data-dev
 #devLayoutRecovery { position: fixed; right: 12px; bottom: 12px; z-index: 500; }
 body.full-lyrics-open #devLayoutRecovery { display: none !important; }
 #devLayoutCanvas .dev-panel-tools { max-height: 40dvh; overflow: auto; }
+#devLayoutCanvas .dev-preset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#devLayoutCanvas .dev-preset-actions input { width: 140px; max-width: 100%; padding: 7px 9px; color: var(--text-primary); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; font: inherit; }
+#devLayoutCanvas .dev-snap { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; }
+#devLayoutCanvas[data-dragging] .dev-panel-tools { opacity: .15; pointer-events: none; }
+#devLayoutCanvas .dev-piece { overflow: visible; }
+#devLayoutCanvas output { font-size: .8rem; }
 /* Shared Big Lyrics settings are top-level dialogs so they work even while
    the fullscreen player is closed and inert. */
 #fullLyricsSettingsDialog [hidden], #fullLyricsSourcePicker [hidden],
@@ -4283,7 +4289,14 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
       <option value="lyrics">Lyrics focus</option><option value="minimal">Minimal player</option>
       <option value="library">Library focus</option>
     </select>
+    <div class="dev-preset-actions">
+      <input data-preset-name type="text" maxlength="60" placeholder="Preset name" aria-label="Custom preset name">
+      <button class="btn secondary" type="button" data-preset-save>Save preset</button>
+      <button class="btn secondary" type="button" data-preset-delete disabled>Delete preset</button>
+    </div>
     <select data-element aria-label="Select a layout element" title="Arrow keys move the selected element. Shift + arrows resize."></select>
+    <label class="dev-snap"><input type="checkbox" data-snap> Snap to edges</label>
+    <button class="btn secondary" type="button" data-recover-piece>Center element</button>
     <button class="btn secondary" type="button" data-visibility>Remove element</button>
     <button class="btn secondary" type="button" data-front>Bring forward</button>
     <button class="btn secondary" type="button" data-toolbar>Move toolbar</button>
