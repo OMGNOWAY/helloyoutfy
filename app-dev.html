@@ -2045,7 +2045,8 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
 #player #playerEmbedLyricsContent[data-dev-lite-active] .dev-lite-line small { display: block; font-size: .62em; opacity: .8; }
 #player #playerEmbedLyricsContent[data-dev-lite-active][data-dev-focus] .dev-lite-line:not(.active) { opacity: .45; }
 #player #playerEmbedLyricsContent[data-dev-lite-active][data-hide-past-lyrics] .dev-lite-line.passed { opacity: 0; }
-#player #playerEmbedLyricsContent[data-dev-lite-active] .dev-lite-line:is(:hover,:focus-visible) { opacity: 1; }
+#player #playerEmbedLyricsContent[data-dev-lite-active] .dev-lite-line:is(:hover,:focus-visible),
+#player #playerEmbedLyricsContent[data-dev-lite-active][data-hide-past-lyrics] .dev-lite-line.passed:is(:hover,:focus-visible) { opacity: 1; }
 #player #playerEmbed:has([data-dev-lite-active]) { perspective: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 #player #playerEmbedStage:has([data-dev-lite-active]) { transform: none !important; transform-style: flat !important; transition: none !important; }
 #player #playerEmbedStage:has([data-dev-lite-active]) .player-embed-eq { transform: none !important; }
