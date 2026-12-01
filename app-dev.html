@@ -1929,6 +1929,50 @@ body #app[data-free-layout] #mainContent { overflow: auto !important; }
 }
 #devLayoutCanvas .dev-panel-tools.at-top { top: max(5px,env(safe-area-inset-top)); bottom: auto; }
 #devLayoutCanvas select { font: inherit; max-width: 100%; }
+/* Keep free layouts tied to the viewport, even across browser zoom and mobile breakpoints.
+   Remove grid/flex positioning and scrolling from the otherwise empty player wrapper. */
+body:not(.full-lyrics-open):has(#app[data-free-layout]) { overflow: hidden !important; padding-bottom: 0 !important; }
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] {
+  position: fixed !important; inset: 0 !important; width: 100% !important; height: 100dvh !important;
+  min-height: 0 !important; max-height: none !important; padding: 0 !important; margin: 0 !important;
+  box-sizing: border-box !important; display: block !important; overflow: visible !important;
+  transform: none !important; filter: none !important; perspective: none !important; contain: none !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important; transition: none !important;
+}
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] > div:has(> #player) { display: contents !important; transform: none !important; contain: none !important; }
+body:has(#devLayoutCanvas) #app[data-free-layout] :is(#player [data-layout-piece], #sidebar, #mainContent, #ycWorkspace) {
+  top: var(--piece-y) !important; left: var(--piece-x) !important; right: auto !important; bottom: auto !important;
+  translate: none !important; scale: none !important; rotate: none !important; max-inline-size: none !important;
+}
+body:has(#devLayoutCanvas) #app[data-free-layout] #sidebar { justify-content: safe center !important; overflow-x: auto !important; }
+body:has(#devLayoutCanvas) #app[data-free-layout] #player #playerEmbedStage { min-height: 0 !important; height: 100% !important; }
+body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-info { overflow: hidden !important; }
+body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-controls-section { justify-content: center; }
+body:has(#devLayoutCanvas) #app[data-free-layout] #mainContent { padding-bottom: 12px !important; scroll-padding-bottom: 12px !important; }
+body:has(#devLayoutCanvas) #app[data-free-layout] [data-layout-piece][data-dev-removed],
+body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-track[data-dev-removed]::before,
+#devLayoutCanvas .dev-piece[hidden], #devLayoutRecovery[hidden] { display: none !important; }
+#devLayoutRecovery { position: fixed; right: 12px; bottom: 12px; z-index: 500; }
+body.full-lyrics-open #devLayoutRecovery { display: none !important; }
+#devLayoutCanvas .dev-panel-tools { max-height: 40dvh; overflow: auto; }
+/* Large mini panels use the existing Big Lyrics presentation with local dimensions. */
+#player #playerEmbedLyricsContent[data-dev-big-lyrics] {
+  --full-lyrics-ink: var(--layout-ink, var(--text-primary, #fff));
+  --full-lyrics-muted: color-mix(in srgb, var(--full-lyrics-ink) 48%, transparent);
+  overflow: auto; min-height: 0; padding: 0 8px;
+}
+#player #playerEmbedLyricsContent[data-dev-big-lyrics]:has(> am-lyrics) { overflow: hidden; }
+#player #playerEmbedLyricsContent[data-dev-big-lyrics] > am-lyrics { display: block; width: 100%; height: 100%; background: transparent; }
+#player #playerEmbedLyricsContent[data-dev-big-lyrics] .lyrics-line {
+  margin: 0 0 16px; padding: 0; background: transparent; border: 0; box-shadow: none;
+  color: var(--full-lyrics-muted); font-size: var(--full-lyrics-size, 32px); font-weight: 740;
+  line-height: 1.17; letter-spacing: -.032em; transform: none;
+}
+#player #playerEmbedLyricsContent[data-dev-big-lyrics] .lyrics-line:is(.active,:hover) { color: var(--full-lyrics-ink); opacity: 1; }
+#player #playerEmbedLyricsContent[data-dev-big-lyrics]:has(.lyrics-line[role="button"]):not(:has(> am-lyrics))::before,
+#player #playerEmbedLyricsContent[data-dev-big-lyrics]:has(.lyrics-line[role="button"]):not(:has(> am-lyrics))::after {
+  content: ""; display: block; height: var(--full-lyrics-edge-space, 100px); pointer-events: none;
+}
 </style>
 <div class="app" id="app">
   <aside class="sidebar" id="sidebar">
@@ -4164,10 +4208,18 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
   </dialog>
 </dialog>
 
+<button id="devLayoutRecovery" class="btn secondary" type="button" hidden title="Edit layout (Ctrl+Shift+L)">Edit layout</button>
 <dialog id="devLayoutCanvas" aria-label="Edit app layout" aria-describedby="devPanelHelp">
   <div class="dev-panel-tools">
     <span id="devPanelHelp">Drag to move. Drag a corner to resize.</span>
-    <select aria-label="Select a layout element" title="Arrow keys move the selected element. Shift + arrows resize."></select>
+    <select data-preset aria-label="Layout preset">
+      <option value="">Custom layout</option><option value="default">Original layout</option>
+      <option value="left">Player on left</option><option value="right">Player on right</option>
+      <option value="lyrics">Lyrics focus</option><option value="minimal">Minimal player</option>
+      <option value="library">Library focus</option>
+    </select>
+    <select data-element aria-label="Select a layout element" title="Arrow keys move the selected element. Shift + arrows resize."></select>
+    <button class="btn secondary" type="button" data-visibility>Remove element</button>
     <button class="btn secondary" type="button" data-front>Bring forward</button>
     <button class="btn secondary" type="button" data-toolbar>Move toolbar</button>
     <button class="btn secondary" type="button" data-reset>Reset</button>
