@@ -3074,7 +3074,7 @@ isPlaying2 = false;
     }
     if (current) current.textContent = Utils.formatTime(currentSeconds);
     if (duration) duration.textContent = Utils.formatTime(audio.duration);
-    if (lyricsManager?.isOpen) lyricsManager.handleTimeUpdate();
+    if (lyricsManager?.isOpen) lyricsManager.handleTimeUpdate(false);
   }
 
   static highlightCurrentTrack() {
@@ -7893,7 +7893,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
               this.lyricsIdleTimer = setTimeout(loop, 250);
               return;
           }
-          this.handleTimeUpdate();
+          this.handleTimeUpdate(false);
           this.lyricsFrame = requestAnimationFrame(loop);
       };
       loop();
@@ -8143,6 +8143,8 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
           }
           :host([data-yl-fullscreen]) .lyrics-line { letter-spacing: -.034em; }
           :host([data-yl-mini-big]) .lyrics-container { overflow-y: auto !important; touch-action: pan-y; overscroll-behavior: contain; }
+          /* Avoid per-line blur rasterization; focus still dims inactive lines. */
+          :host([data-yl-mini-big]) .lyrics-container .lyrics-line { filter: none !important; }
           :host([data-yl-fullscreen]:not([data-yl-focus])) .lyrics-container .lyrics-line {
             filter: none !important;
           }
@@ -8544,6 +8546,23 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const limit = Number.isFinite(container.scrollHeight) ? container.scrollHeight - height : Infinity;
         return Math.max(0, Math.min(limit, centered));
     }
+    // Use a single browser viewport scroll in the mini card, not per-row springs.
+    scrollMiniAmLine(container, line, recenter = false, immediate = false) {
+        const el = this.amEl, host = el?.parentElement;
+        if (!el || !container?.clientHeight || !line || line.classList.contains('lyrics-footer') ||
+            el.isUserScrolling || Number(host?.dataset.followAfter || 0) > Date.now()) return;
+        const now = performance.now();
+        const last = this._miniAmScroll;
+        if (last?.el === el && last.container === container && last.line === line && !immediate &&
+            (!recenter || now - last.at < 500)) return;
+        const top = this.getFullscreenAmScrollTop(container, line);
+        if (!immediate && last?.el === el && last.container === container &&
+            Math.abs(last.top - top) < 1 && now - last.at < 500) return;
+        this._miniAmScroll = {el, container, line, top, at:now};
+        if (Math.abs(container.scrollTop - top) <= 1) return;
+        this.amScrollUntil = Date.now() + 500;
+        container.scrollTo({top, behavior: el.shouldReduceMotion || document.body.classList.contains('performance-mode') ? 'instant' : 'smooth'});
+    }
     scrollAmLineIntoView(container, line, force = false) {
         const el = this.amEl;
         if (!el || !container || !line) return;
@@ -8556,6 +8575,10 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             else { container.classList.remove('user-scrolling'); el.isUserScrolling = false; }
         }
         const full = this.isBigAmHost(el.parentElement);
+        if (el.hasAttribute('data-yl-mini-big')) {
+            this.scrollMiniAmLine(container, line, true, force);
+            return;
+        }
         if (full && el._youtifyFullscreenScroll) {
             const top = this.getFullscreenAmScrollTop(container, line);
             if (Math.abs(container.scrollTop - top) > 1) el.scrollToActiveLineYouLy(line, true);
@@ -9026,6 +9049,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const style = this.amEl.style;
         this.amEl.toggleAttribute('data-yl-fullscreen', fullScreen);
         this.amEl.toggleAttribute('data-yl-mini-big', fullScreen && embedded);
+        this._miniAmScroll = null;
         const ink = fullScreen ? 'var(--full-lyrics-ink, #fff)' : 'var(--text-primary, #ffffff)';
         const muted = fullScreen ? (embedded ? 'color-mix(in srgb, var(--full-lyrics-ink, #fff) 68%, transparent)' : 'color-mix(in srgb, var(--full-lyrics-ink, #fff) 40%, transparent)') : 'var(--text-secondary, #a0a0a0)';
         this.amEl.fontFamily = fullScreen ? 'inherit' :
@@ -9066,8 +9090,11 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
                 el.pendingLayoutOffsets?.clear();
                 return;
             }
-            // Do not let the native spring take over while a mini-panel reader is browsing.
-            if (el.parentElement?.id === 'playerEmbedLyricsContent' && (el.isUserScrolling || Number(el.parentElement.dataset.followAfter || 0) > Date.now())) return;
+            // Mini mode uses the lightweight viewport scroll, deduplicated by line.
+            if (el.hasAttribute('data-yl-mini-big')) {
+                if (line && !el.footerElement?.classList.contains('active')) this.scrollMiniAmLine(container, line);
+                return;
+            }
             const follow = line && !el.isUserScrolling && !line.classList.contains('lyrics-footer') &&
                 !el.footerElement?.classList.contains('active');
             const top = follow ? this.getFullscreenAmScrollTop(container, line) : container.scrollTop;
@@ -9084,6 +9111,9 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         this._lastAmT = null;
         this.amWordTimingStates = new WeakMap();
         this.amWordTimingScope = null;
+        this._miniAmScroll = null;
+        this._miniClock = null;
+        this._miniWordClock = null;
         clearTimeout(this.amBarTimer);
         this.amScrollUntil = 0;
         this.amLoop = null;
@@ -9099,7 +9129,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         }
     }
 
-    syncAmWordTiming(mediaTimeMs) {
+    syncAmWordTiming(mediaTimeMs, force = false) {
         const el = this.amEl;
         // The pinned am-lyrics 1.8.7 renderer starts word effects on the browser
         // timeline at 1x. Its WeakMaps distinguish media-timed effects from UI
@@ -9111,14 +9141,24 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const rate = audio.paused || audio.ended ? 0 : Number.isFinite(speed) && speed > 0 ? speed : 1;
         const states = this.amWordTimingStates ||= new WeakMap();
         const fullscreen = el.parentElement?.id === 'fullLyricsContent';
-        const scoped = fullscreen && Array.isArray(el.activeLineIndices) && typeof el._getLineElement === 'function';
+        const mini = el.hasAttribute('data-yl-mini-big');
+        const indexed = Array.isArray(el.activeLineIndices) && typeof el._getLineElement === 'function';
+        const scoped = mini || (fullscreen && indexed);
+        // Word animations run on the browser clock between timing corrections.
+        if (mini) {
+            const now = performance.now(), last = this._miniWordClock;
+            if (!force && last?.el === el && last.rate === rate && now - last.at < 80 &&
+                Math.abs(mediaTimeMs - last.media - (now - last.at) * rate) < 180) return;
+            this._miniWordClock = {el,rate,at:now,media:mediaTimeMs};
+        }
         let scope = this.amWordTimingScope;
         let animations;
         if (scoped) {
             if (scope?.el !== el || scope.container !== container || scope.lines !== el.cachedLineArray) {
                 scope = this.amWordTimingScope = { el, container, lines: el.cachedLineArray, running: new Set() };
             }
-            const active = new Set(el.activeLineIndices.map(index => el._getLineElement(index)));
+            const active = new Set(indexed ? el.activeLineIndices.map(index => el._getLineElement(index)) : container.querySelectorAll('.lyrics-line.active'));
+            if (mini && el.currentPrimaryActiveLine) active.add(el.currentPrimaryActiveLine);
             for (const line of el.preActiveLineElements ?? []) active.add(line);
             animations = new Set(scope.running);
             for (const line of active) {
@@ -9160,13 +9200,22 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         }
     }
 
-    handleTimeUpdate() {
+    handleTimeUpdate(force = true) {
         const seconds = this.getLyricsPlaybackSeconds();
         const off = this.hasSyncedLyrics() ? (this.amOffsetMs || 0) : 0;
         const el = this.amEl;
-        const lyricsHidden = el?.parentElement?.id === 'fullLyricsContent' && el.parentElement.hidden;
+        const mini = !!el?.hasAttribute('data-yl-mini-big');
+        const stage = mini ? el.parentElement?.closest('#playerEmbedStage') : null;
+        const lyricsHidden = (el?.parentElement?.id === 'fullLyricsContent' && el.parentElement.hidden) ||
+            (mini && (stage?.classList.contains('flipped') || stage?.classList.contains('show-queue') || stage?.closest('[data-dev-removed]')));
         if (this.amActive && el?.isConnected && !lyricsHidden) {
             const t = Math.max(0, Math.round(seconds * 1000 - off));
+            // Coalesce the player progress loop and lyric RAF into one mini clock.
+            if (mini && !force) {
+                const now = performance.now(), last = this._miniClock;
+                if (last?.el === el && now - last.at < 30) return;
+                this._miniClock = {el,at:now};
+            }
             if (t !== this._lastAmT) {
                 const wasOnFullscreenFooter = el.parentElement?.id === 'fullLyricsContent' &&
                     el.footerElement?.classList.contains('active');
@@ -9175,7 +9224,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
                 // The renderer checks its footer before clearing it on a backwards seek.
                 if (wasOnFullscreenFooter && !el.footerElement?.classList.contains('active')) this.jumpAmToCurrentLine();
             }
-            this.syncAmWordTiming(t);
+            this.syncAmWordTiming(t, force);
         }
         if (this.amLoop && this.currentSource === 'amlyrics' && !audio.paused) {
             const lms = seconds * 1000 - off;
@@ -11564,6 +11613,11 @@ const PlayerEmbed = (function () {
     stage.classList.toggle('flipped', face === 'eq');
     stage.classList.toggle('show-queue', face === 'queue');
     if (face === 'queue' && typeof uqRender === 'function') uqRender();
+    if (face === 'lyrics' && lyricsManager?.amEl?.parentElement === embedLyrics) {
+      lyricsManager._miniAmScroll = null;
+      lyricsManager.handleTimeUpdate(true);
+      lyricsManager.jumpAmToCurrentLine(false, true);
+    }
   }
   // Clicking Queue again goes back to lyrics.
   function toggleQueue() { showFace(currentFace === 'queue' ? 'lyrics' : 'queue'); }
