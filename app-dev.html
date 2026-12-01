@@ -1949,7 +1949,7 @@ body:has(#devLayoutCanvas) #app[data-free-layout] #player #playerEmbedStage { mi
 body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-info { overflow: hidden !important; }
 body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-controls-section { justify-content: center; }
 body:has(#devLayoutCanvas) #app[data-free-layout] #mainContent { padding-bottom: 12px !important; scroll-padding-bottom: 12px !important; }
-body:has(#devLayoutCanvas) #app[data-free-layout] [data-layout-piece][data-dev-removed],
+body:has(#devLayoutCanvas) #app[data-free-layout] :is(#player [data-layout-piece], #sidebar, #mainContent, #ycWorkspace)[data-dev-removed],
 body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-track[data-dev-removed]::before,
 #devLayoutCanvas .dev-piece[hidden], #devLayoutRecovery[hidden] { display: none !important; }
 #devLayoutRecovery { position: fixed; right: 12px; bottom: 12px; z-index: 500; }
