@@ -2016,7 +2016,7 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
   font-size: calc(var(--full-lyrics-size, 32px) * var(--dev-mini-font-scale, 1));
   margin-bottom: calc(16px * var(--dev-mini-line-spacing, 1));
 }
-#player #playerEmbedLyricsContent[data-dev-big-lyrics][data-dev-focus] .lyrics-line:not(.active) { opacity: .45; filter: blur(1px); }
+#player #playerEmbedLyricsContent[data-dev-big-lyrics][data-dev-focus] .lyrics-line:not(.active) { opacity: .45; filter: none; }
 #player #playerEmbedLyricsContent[data-dev-big-lyrics][data-hide-past-lyrics] .lyrics-line.youtify-past-lyric { opacity: 0 !important; transition: opacity .24s ease; }
 #player #playerEmbedLyricsContent[data-dev-big-lyrics][data-hide-past-lyrics] .lyrics-line.youtify-past-lyric:is(:hover,:focus-visible) { opacity: 1 !important; }
 /* Large mini panels use the existing Big Lyrics presentation with local dimensions. */
