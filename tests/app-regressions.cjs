@@ -21,6 +21,31 @@ for(const [a,b,name] of [['class Utils {','// Expose globally','Utils'],['class 
 vm.runInContext(section('function addTracksToUserQueue(', 'function addAlbumToUserQueue('),context);
 let checks=0;const check=(name,fn)=>Promise.resolve().then(fn).then(()=>{checks++;console.log('PASS '+name)});
 (async()=>{
+await check('first MP3 tag preserves raw frames and leading padding on repeated saves',async()=>{
+ const editor=vm.runInNewContext(
+   section('function hasId3v2Header(', 'const openTrackInfo') + '\n;({ TrackManager, writeMp3Tags })',
+   { Blob, TextEncoder }
+ );
+ for (const padding of [0, 65535, 65536]) {
+   const audio=Buffer.concat([Buffer.alloc(padding),Buffer.from([0xff,0xfb,0x90,0]),Buffer.alloc(413)]);
+   const asFile=blob=>Object.assign(blob,{name:'Track.mp3',lastModified:1});
+   let file=asFile(new Blob([audio]));
+   const handle={
+     getFile:async()=>file,
+     createWritable:async()=>({write:async blob=>{file=asFile(blob)},close:async()=>{}})
+   };
+   assert.equal(await editor.TrackManager.needsFirstMp3Tag(file),true);
+   await editor.writeMp3Tags(handle,{title:'Track'},null);
+   assert.equal(await editor.TrackManager.needsFirstMp3Tag(file),false);
+   await editor.writeMp3Tags(handle,{artist:'Artist'},null);
+   const bytes=Buffer.from(await file.arrayBuffer());
+   const tagEnd=10+bytes.subarray(6,10).reduce((size,byte)=>size*128+byte,0);
+   assert.equal(bytes.toString('ascii',0,3),'ID3');
+   assert(bytes.subarray(10,tagEnd).includes(Buffer.from('Track','utf16le')));
+   assert(bytes.subarray(10,tagEnd).includes(Buffer.from('Artist','utf16le')));
+   assert.deepEqual(bytes.subarray(tagEnd),audio);
+ }
+});
 await check('album play-next keeps album order',()=>{context.userQueue=[{uid:'old'}];context.addTracksToUserQueue([{uid:'a'},{uid:'b'}],true);assert.equal(context.userQueue.map(x=>x.uid).join(','),'a,b,old')});
 await check('multiword accent-insensitive search across fields',()=>{assert(context.Utils.matchesTrack({title:'Café song',artist:'Daniel'},'daniel cafe'));assert(!context.Utils.matchesTrack({title:'Café',artist:'Daniel'},'other cafe'))});
 const api=new context.YouTubeAPI('old');
