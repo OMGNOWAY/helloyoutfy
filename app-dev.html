@@ -1904,7 +1904,8 @@ body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-track:has(#pla
   transform: none !important; transition: none !important; margin: 0 !important; box-sizing: border-box;
   z-index: calc(10 + var(--piece-z)) !important;
 }
-body #app[data-free-layout] #player #playerImg { object-fit: contain; }
+/* Match native album artwork cropping in the draggable layout. */
+body #app[data-free-layout] #player #playerImg { object-fit: cover; object-position: center; }
 body #app[data-free-layout] #player #playerEmbed { display: flex !important; }
 body #app[data-free-layout] #mainContent { overflow: auto !important; }
 #devLayoutCanvas {
