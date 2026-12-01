@@ -1997,6 +1997,22 @@ body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-track[data-dev
 #devLayoutRecovery { position: fixed; right: 12px; bottom: 12px; z-index: 500; }
 body.full-lyrics-open #devLayoutRecovery { display: none !important; }
 #devLayoutCanvas .dev-panel-tools { max-height: 40dvh; overflow: auto; }
+/* Shared Big Lyrics settings are top-level dialogs so they work even while
+   the fullscreen player is closed and inert. */
+#fullLyricsSettingsDialog [hidden], #fullLyricsSourcePicker [hidden],
+#miniBigLyricsSettings[hidden], #miniBigLyricsResume[hidden] { display: none !important; }
+#fullLyricsSettingsDialog[data-mini-settings] fieldset:has(input[name="layout"]) { display: none; }
+#miniBigLyricsSettings, #miniBigLyricsResume { padding: 3px 8px; font-size: 11px; min-height: 0; }
+#player #playerEmbedLyricsContent[data-dev-big-lyrics] {
+  position: relative; touch-action: pan-y; overscroll-behavior: contain;
+}
+#player #playerEmbedLyricsContent[data-dev-big-lyrics] .lyrics-line {
+  font-size: calc(var(--full-lyrics-size, 32px) * var(--dev-mini-font-scale, 1));
+  margin-bottom: calc(16px * var(--dev-mini-line-spacing, 1));
+}
+#player #playerEmbedLyricsContent[data-dev-big-lyrics][data-dev-focus] .lyrics-line:not(.active) { opacity: .45; filter: blur(1px); }
+#player #playerEmbedLyricsContent[data-dev-big-lyrics][data-hide-past-lyrics] .lyrics-line.youtify-past-lyric { opacity: 0 !important; transition: opacity .24s ease; }
+#player #playerEmbedLyricsContent[data-dev-big-lyrics][data-hide-past-lyrics] .lyrics-line.youtify-past-lyric:is(:hover,:focus-visible) { opacity: 1 !important; }
 /* Large mini panels use the existing Big Lyrics presentation with local dimensions. */
 #player #playerEmbedLyricsContent[data-dev-big-lyrics] {
   --full-lyrics-ink: var(--layout-ink, var(--text-primary, #fff));
@@ -2631,6 +2647,8 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
         <div class="player-embed-face player-embed-lyrics" id="playerEmbedLyricsFace">
           <div class="player-embed-header">
             <span class="player-embed-label">🎤 Lyrics</span>
+            <button id="miniBigLyricsSettings" class="btn secondary" type="button" aria-label="Big lyrics settings" title="Big lyrics settings" aria-haspopup="dialog" hidden>Settings</button>
+            <button id="miniBigLyricsResume" class="btn secondary" type="button" hidden>Resume sync</button>
             <button class="btn secondary lyrics-fetch-btn" style="padding:2px 8px;font-size:11px;" onclick="fetchCurrentTrackLyrics()" title="Fetch lyrics for the current track">⟳ Fetch</button>
             <button class="btn secondary lyrics-popout-btn" style="padding:2px 8px;font-size:11px;" onclick="openLyricsPopout()" title="Pop out lyrics into a floating window">⧉ Pop out</button>
           </div>
@@ -3116,7 +3134,7 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
   #fullLyricsPlayer #fullLyricsLyricsSource { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #fullLyricsPlayer .full-lyrics-credits .full-lyrics-icon { width: calc(22 * var(--full-lyrics-unit)); height: calc(22 * var(--full-lyrics-unit)); flex: none; }
   #fullLyricsPlayer .full-lyrics-credits .full-lyrics-icon svg { width: calc(14 * var(--full-lyrics-unit)); height: calc(14 * var(--full-lyrics-unit)); }
-  #fullLyricsPlayer .full-lyrics-dialog {
+  .full-lyrics-dialog {
     --full-lyrics-ink: var(--layout-ink);
     --full-lyrics-muted: var(--layout-muted);
     --menu-fill: var(--layout-inset-surface);
@@ -3124,7 +3142,7 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
     --menu-border: var(--layout-stroke);
     line-height: 1.4;
   }
-  #fullLyricsPlayer .full-lyrics-settings-links {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-links {
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
@@ -3132,30 +3150,30 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
     border-bottom: 1px solid var(--layout-stroke);
     background: color-mix(in srgb, var(--layout-inset-surface) 60%, transparent);
   }
-  #fullLyricsPlayer .full-lyrics-settings-links a {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-links a {
     padding: 6px 10px;
     border-radius: 12px;
     color: var(--layout-muted);
     text-decoration: none;
   }
-  #fullLyricsPlayer .full-lyrics-settings-links a:hover {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-links a:hover {
     color: var(--layout-ink);
     background: var(--layout-hover);
   }
-  #fullLyricsPlayer .full-lyrics-settings-section {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-section {
     display: grid;
     gap: .55rem;
   }
   #fullLyricsSettingsOptions { scroll-behavior: smooth; }
-  #fullLyricsPlayer .full-lyrics-settings-section .dialog-card-title { margin: 0; }
-  #fullLyricsPlayer .full-lyrics-setting-stepper {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-section .dialog-card-title { margin: 0; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-setting-stepper {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: .5rem;
     min-height: 2.25rem;
   }
-  #fullLyricsPlayer .full-lyrics-stepper-buttons {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-stepper-buttons {
     display: flex;
     align-items: center;
     gap: .15rem;
@@ -3166,7 +3184,7 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
     background: var(--menu-fill);
     font-variant-numeric: tabular-nums;
   }
-  #fullLyricsPlayer .full-lyrics-stepper-buttons :is(button, output) {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-stepper-buttons :is(button, output) {
     display: grid;
     place-items: center;
     min-width: 2rem;
@@ -3178,19 +3196,19 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
     color: inherit;
     font-size: .875rem;
   }
-  #fullLyricsPlayer .full-lyrics-stepper-buttons button { cursor: pointer; }
-  #fullLyricsPlayer .full-lyrics-stepper-buttons button:hover { background: var(--menu-selected); }
-  #fullLyricsPlayer .full-lyrics-stepper-buttons button:disabled,
-  #fullLyricsPlayer .full-lyrics-settings-action:disabled { opacity: .5; cursor: default; }
-  #fullLyricsPlayer .full-lyrics-stepper-buttons :is(output, [data-am-action="off-val"]) { min-width: 3.2em; }
-  #fullLyricsPlayer .full-lyrics-settings-rows fieldset {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-stepper-buttons button { cursor: pointer; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-stepper-buttons button:hover { background: var(--menu-selected); }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-stepper-buttons button:disabled,
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-action:disabled { opacity: .5; cursor: default; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-stepper-buttons :is(output, [data-am-action="off-val"]) { min-width: 3.2em; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-rows fieldset {
     min-inline-size: 0;
     margin: 0;
     padding: 0;
     border: 0;
   }
-  #fullLyricsPlayer .full-lyrics-settings-rows legend { padding: 0 0 .4rem; }
-  #fullLyricsPlayer .full-lyrics-segments {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-rows legend { padding: 0 0 .4rem; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-segments {
     display: flex;
     gap: .15rem;
     padding: .17rem;
@@ -3198,12 +3216,12 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
     border-radius: 1.5rem;
     background: var(--menu-fill);
   }
-  #fullLyricsPlayer .full-lyrics-segments label {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-segments label {
     flex: 1 1 0;
     min-width: 0;
     position: relative;
   }
-  #fullLyricsPlayer .full-lyrics-segments label span {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-segments label span {
     display: grid;
     min-height: 2.1rem;
     place-items: center;
@@ -3214,12 +3232,12 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
     text-align: center;
     cursor: pointer;
   }
-  #fullLyricsPlayer .full-lyrics-segments input:checked + span,
-  #fullLyricsPlayer .full-lyrics-segments label:hover span {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-segments input:checked + span,
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-segments label:hover span {
     color: inherit;
     background: var(--menu-selected);
   }
-  #fullLyricsPlayer :is(.full-lyrics-segments, .full-lyrics-setting) input {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) :is(.full-lyrics-segments, .full-lyrics-setting) input {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -3228,12 +3246,12 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
     opacity: 0;
     cursor: pointer;
   }
-  #fullLyricsPlayer .full-lyrics-dialog :is(button, a, h3):focus-visible,
-  #fullLyricsPlayer .full-lyrics-dialog input:focus-visible + span {
+  .full-lyrics-dialog :is(button, a, h3):focus-visible,
+  .full-lyrics-dialog input:focus-visible + span {
     outline: 2px solid var(--layout-focus);
     outline-offset: 2px;
   }
-  #fullLyricsPlayer .full-lyrics-setting {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-setting {
     display: flex;
     position: relative;
     align-items: center;
@@ -3242,7 +3260,7 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
     min-height: 2.25rem;
     cursor: pointer;
   }
-  #fullLyricsPlayer .full-lyrics-setting-switch {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-setting-switch {
     flex: none;
     box-sizing: border-box;
     width: 2.5rem;
@@ -3252,7 +3270,7 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
     background: var(--menu-selected);
     transition: background .18s ease;
   }
-  #fullLyricsPlayer .full-lyrics-setting-switch::before {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-setting-switch::before {
     content: '';
     display: block;
     width: 1rem;
@@ -3261,26 +3279,26 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
     background: var(--full-lyrics-muted);
     transition: translate .18s ease;
   }
-  #fullLyricsPlayer .full-lyrics-setting input:checked + span {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-setting input:checked + span {
     background: var(--layout-control, #f3f6ff);
   }
-  #fullLyricsPlayer .full-lyrics-setting input:checked + span::before {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-setting input:checked + span::before {
     translate: 1.1rem 0;
     background: var(--layout-control-ink, #172130);
   }
-  #fullLyricsPlayer .full-lyrics-settings-hint {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-hint {
     margin: .3rem 0 0;
     color: var(--full-lyrics-muted);
     font-size: .78rem;
   }
-  #fullLyricsPlayer .full-lyrics-settings-actions {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-actions {
     display: grid;
     padding-top: .45rem;
     border-top: 1px solid var(--menu-border);
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
     gap: .15rem;
   }
-  #fullLyricsPlayer :is(.full-lyrics-source-option, .full-lyrics-settings-action) {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) :is(.full-lyrics-source-option, .full-lyrics-settings-action) {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -3295,19 +3313,19 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
     text-align: left;
     cursor: pointer;
   }
-  #fullLyricsPlayer :is(.full-lyrics-source-option, .full-lyrics-settings-action):hover,
-  #fullLyricsPlayer .full-lyrics-source-option[aria-pressed="true"] { background: var(--menu-fill); }
-  #fullLyricsPlayer .full-lyrics-settings-action svg {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) :is(.full-lyrics-source-option, .full-lyrics-settings-action):hover,
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-source-option[aria-pressed="true"] { background: var(--menu-fill); }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-action svg {
     flex: none;
     width: 1rem;
     height: 1rem;
     color: var(--full-lyrics-muted);
   }
-  #fullLyricsPlayer .full-lyrics-source-options { display: grid; gap: .15rem; }
-  #fullLyricsPlayer .full-lyrics-source-option:disabled { cursor: wait; }
-  #fullLyricsPlayer .full-lyrics-source-option > span { min-width: 0; overflow-wrap: anywhere; }
-  #fullLyricsPlayer .full-lyrics-source-option small { display: block; font-size: .8rem; }
-  #fullLyricsPlayer .full-lyrics-source-option[aria-pressed="true"]::after {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-source-options { display: grid; gap: .15rem; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-source-option:disabled { cursor: wait; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-source-option > span { min-width: 0; overflow-wrap: anywhere; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-source-option small { display: block; font-size: .8rem; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-source-option[aria-pressed="true"]::after {
     content: '';
     flex: none;
     width: .4rem;
@@ -3317,10 +3335,10 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
     border-width: 0 2px 2px 0;
     rotate: 45deg;
   }
-  #fullLyricsPlayer .full-lyrics-source-option small,
-  #fullLyricsPlayer #fullLyricsSourceStatus { color: var(--full-lyrics-muted); }
-  #fullLyricsPlayer #fullLyricsSourceStatus { margin: .6rem .65rem 0; font-size: .8rem; }
-  #fullLyricsPlayer #fullLyricsSourceStatus:empty { display: none; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-source-option small,
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) #fullLyricsSourceStatus { color: var(--full-lyrics-muted); }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) #fullLyricsSourceStatus { margin: .6rem .65rem 0; font-size: .8rem; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) #fullLyricsSourceStatus:empty { display: none; }
   #fullLyricsPlayer .full-lyrics-next-track {
     display: flex;
     align-items: center;
@@ -3865,6 +3883,16 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
       </section>
     </div>
   </div>
+  <div class="full-lyrics-queue" role="group" aria-label="Fullscreen view">
+    <button id="fullLyricsShowLyrics" class="full-lyrics-icon" type="button" aria-controls="fullLyricsContent" aria-pressed="true" aria-label="Lyrics" title="Lyrics">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h16v11H9l-4 4v-4H4zM8 9h8m-8 3h6"/></svg>
+    </button>
+    <button id="fullLyricsQueueButton" class="full-lyrics-icon" type="button" aria-controls="fullLyricsQueuePanel" aria-expanded="false" aria-pressed="false" aria-label="Up Next" title="Up Next">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 5h18M3 10h18M3 15h9m4-1 5 3-5 3z"/></svg>
+    </button>
+  </div>
+</div>
+
   <dialog id="fullLyricsSourcePicker" class="app-dialog full-lyrics-dialog" aria-labelledby="fullLyricsSourceTitle">
     <header class="app-dialog-header">
       <h2 class="app-dialog-title" id="fullLyricsSourceTitle">Lyrics source</h2>
@@ -3896,7 +3924,7 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
       <section class="dialog-card full-lyrics-settings-section" aria-labelledby="fullLyricsSettingsAppearance">
         <h3 class="dialog-card-title" id="fullLyricsSettingsAppearance" tabindex="-1">Appearance</h3>
         <fieldset>
-          <legend>Layout</legend>
+          <legend>Fullscreen layout</legend>
           <div class="full-lyrics-segments">
             <label><input type="radio" name="layout" value="classic"><span>Classic</span></label>
             <label><input type="radio" name="layout" value="minimal"><span>Minimal</span></label>
@@ -3950,6 +3978,7 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
           <span class="full-lyrics-setting-switch" aria-hidden="true"></span>
         </label>
         <div class="full-lyrics-settings-actions">
+          <button id="miniBigLyricsSource" class="full-lyrics-settings-action" type="button" hidden>Choose lyrics source</button>
           <button class="full-lyrics-settings-action lyrics-fetch-btn" type="button" onclick="this.closest('dialog').close(); fetchCurrentTrackLyrics()">
             <span data-lyrics-fetch-label>Find lyrics</span>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 5v6h-6M4 19v-6h6m9.5-2A8 8 0 0 0 6 6m-1.5 7A8 8 0 0 0 18 18"/></svg>
@@ -3962,15 +3991,6 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
       </section>
     </form>
   </dialog>
-  <div class="full-lyrics-queue" role="group" aria-label="Fullscreen view">
-    <button id="fullLyricsShowLyrics" class="full-lyrics-icon" type="button" aria-controls="fullLyricsContent" aria-pressed="true" aria-label="Lyrics" title="Lyrics">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h16v11H9l-4 4v-4H4zM8 9h8m-8 3h6"/></svg>
-    </button>
-    <button id="fullLyricsQueueButton" class="full-lyrics-icon" type="button" aria-controls="fullLyricsQueuePanel" aria-expanded="false" aria-pressed="false" aria-label="Up Next" title="Up Next">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 5h18M3 10h18M3 15h9m4-1 5 3-5 3z"/></svg>
-    </button>
-  </div>
-</div>
 
 <!-- EFFECTS PANEL -->
 <div class="effects-panel" id="effectsPanel">
