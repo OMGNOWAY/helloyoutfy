@@ -8979,6 +8979,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         state.el.interpolate=true;
         this._miniLite=null;
         this._lastAmT=null;
+        LyricsBackdrop.sync();
     }
     syncMiniLite(ms, force=false) {
         const el=this.amEl, host=el?.parentElement;
@@ -9038,7 +9039,11 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             }
             state=this._miniLite={el,host,source,synced,list,rows,active:-1,passed:0,lastAt:-Infinity,lastMs:NaN};
             el.autoScroll=false;el.interpolate=false;
+            host.style.setProperty('--dev-mini-font-scale',this.amFontScale||1);
+            host.style.setProperty('--dev-mini-line-spacing',this.amSpacing||1);
+            host.toggleAttribute('data-dev-focus',!!this.amFocus);
             host.setAttribute('data-dev-lite-active','');host.append(list);list.scrollTop=previous;
+            LyricsBackdrop.sync();
             this._amJumpToken=(this._amJumpToken||0)+1;
         }
         if (!synced) return true;
@@ -9330,8 +9335,8 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
                 if (last?.el === el && now - last.at < 30) return;
                 this._miniClock = {el,at:now};
             }
-            if (mini && this.syncMiniLite(t, force)) return;
-            if (t !== this._lastAmT) {
+            const lightweight = mini && this.syncMiniLite(t, force);
+            if (!lightweight && t !== this._lastAmT) {
                 const wasOnFullscreenFooter = el.parentElement?.id === 'fullLyricsContent' &&
                     el.footerElement?.classList.contains('active');
                 this._lastAmT = t;
@@ -9339,7 +9344,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
                 // The renderer checks its footer before clearing it on a backwards seek.
                 if (wasOnFullscreenFooter && !el.footerElement?.classList.contains('active')) this.jumpAmToCurrentLine();
             }
-            this.syncAmWordTiming(t, force);
+            if (!lightweight) this.syncAmWordTiming(t, force);
         }
         if (this.amLoop && this.currentSource === 'amlyrics' && !audio.paused) {
             const lms = seconds * 1000 - off;
@@ -10175,6 +10180,8 @@ function createLyricsBackground(canvas, isMotionEnabled) {
   let sizeDirty = true;
   let lastPaint = null;
   let performanceMode = document.body.classList.contains('performance-mode');
+  const miniVisible = () => !!document.getElementById('playerEmbedLyricsContent')?.hasAttribute('data-dev-lite-active') && !document.body.classList.contains('full-lyrics-open');
+  let miniMode = miniVisible();
   let motionEnabled = isMotionEnabled();
   let phase = 0, level = .35, playingAmount = 0, analysisAmount = 0;
 
@@ -10226,7 +10233,7 @@ function createLyricsBackground(canvas, isMotionEnabled) {
     const animate = shouldAnimate();
     if (!image && !hasImage) return;
     // Allow for fractional display refresh intervals when capping background draws.
-    const frameRate = performanceMode ? 15 : 30;
+    const frameRate = performanceMode || miniMode ? 15 : 30;
     if (animate && !needsPaint && lastPaint !== null && now - lastPaint < 1000 / frameRate - .75) {
       schedule();
       return;
@@ -10237,8 +10244,8 @@ function createLyricsBackground(canvas, isMotionEnabled) {
         const width = canvas.clientWidth, height = canvas.clientHeight;
         if (!width || !height) return;
         // The soft color field stays readable at a lower render resolution.
-        const maxWidth = performanceMode ? 320 : 1280;
-        const maxHeight = performanceMode ? 200 : 800;
+        const maxWidth = performanceMode ? 320 : miniMode ? 640 : 1280;
+        const maxHeight = performanceMode ? 200 : miniMode ? 400 : 800;
         const scale = Math.min(window.devicePixelRatio || 1, maxWidth / width, maxHeight / height);
         const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
         if (canvas.width !== w || canvas.height !== h) {
@@ -10259,7 +10266,8 @@ function createLyricsBackground(canvas, isMotionEnabled) {
       const dt = lastPaint === null ? 0 : Math.min(.1, (now - lastPaint) / 1000);
       const approach = (from, to, seconds) => from + (to - from) * -Math.expm1(-dt / seconds);
       if (animate) {
-        const loudness = performanceMode ? null : sampleAudio();
+        const loudness = performanceMode || miniMode ? null : sampleAudio();
+        if (miniMode && tap) detachAudio();
         const target = loudness ?? .35;
         level = approach(level, target, target > level ? 1.1 : 2.8);
         playingAmount = approach(playingAmount, audio.paused ? 0 : 1, .6);
@@ -10346,9 +10354,11 @@ function createLyricsBackground(canvas, isMotionEnabled) {
   function sync() {
     const nextMode = document.body.classList.contains('performance-mode');
     const nextMotion = isMotionEnabled();
-    if (nextMode !== performanceMode || nextMotion !== motionEnabled) {
-      sizeDirty = sizeDirty || nextMode !== performanceMode;
+    const nextMini = miniVisible();
+    if (nextMode !== performanceMode || nextMotion !== motionEnabled || nextMini !== miniMode) {
+      sizeDirty = sizeDirty || nextMode !== performanceMode || nextMini !== miniMode;
       performanceMode = nextMode;
+      miniMode = nextMini;
       motionEnabled = nextMotion;
       updateMotion();
     }
@@ -11623,6 +11633,8 @@ const PlayerEmbed = (function () {
     container.scrollTop += event.deltaY * unit;
   }, {capture:true,passive:false});
   embedLyrics?.addEventListener('touchmove', pauseMiniFollow, {capture:true,passive:true});
+  embedLyrics?.addEventListener('pointerdown', event => { if (event.target.closest?.('.dev-lite-lyrics')) pauseMiniFollow(event); }, {passive:true});
+  embedLyrics?.addEventListener('keydown', event => { if (['ArrowUp','ArrowDown','PageUp','PageDown','Home','End'].includes(event.key)) pauseMiniFollow(event); });
 
   function isEmbedActive() {
     return !!embedEl && getComputedStyle(embedEl).display !== 'none';
