@@ -220,139 +220,196 @@ function loadScript(src) {
   });
 }
 function setupLayoutEditor() {
-  const launch = document.getElementById("devLayoutEditor");
-  const dialog = document.getElementById("devLayoutCanvas");
+  const app = document.querySelector("#app");
+  const dialog = document.querySelector("#devLayoutCanvas");
+  const launch = document.querySelector("#devLayoutEditor");
   if (!launch || !dialog || launch.dataset.ready) return;
+  const pick = dialog.querySelector("select");
+  const toolbar = dialog.querySelector(".dev-panel-tools");
+  const compact = matchMedia("(max-width: 860px)");
+  const parts = [
+    ["content", "Songs / main content", "#mainContent"],
+    ["art", "Album art", "#playerImg"],
+    ["info", "Title and artist", "#player .player-info"],
+    ["controls", "Progress and playback", "#player .player-controls-section"],
+    ["tools", "Lyrics, EQ and volume", "#player .player-right"],
+    ["mini", "Mini panel", "#playerEmbed"],
+    ["nav", "Navigation and search", "#sidebar"]
+  ];
+  const nodes = Object.fromEntries(parts.map(([id,,selector]) => [id,document.querySelector(selector)]));
+  if (!app || Object.values(nodes).some(node => !node)) return;
   launch.dataset.ready = "true";
-  const app = document.getElementById("app");
-  const player = document.getElementById("player");
-  const main = document.getElementById("mainContent");
-  const chat = document.getElementById("ycWorkspace");
-  const dock = document.getElementById("sidebar");
-  const side = dialog.querySelector("select");
-  const size = dialog.querySelector("input");
-  const handles = [...dialog.querySelectorAll("[data-pane]")];
-  const sides = ["left", "right", "top", "bottom"];
-  const opposite = {left:"right", right:"left", top:"bottom", bottom:"top"};
-  const narrow = matchMedia("(max-width: 860px)");
-  const storageKey = () => "youtify.dev.panels.v1." + (narrow.matches ? "compact" : "wide");
-  let layout;
-  let initial;
-  let drag;
+  const handles = {};
+  const chat = document.querySelector("#ycWorkspace");
+  const track = document.querySelector("#player .player-track");
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  const key = version => "youtify.dev." + version + "." + (compact.matches ? "compact" : "wide");
+  const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  let saved, draft, drag, selected = "art", reset = false;
+  function fit(rect) {
+    const w = clamp(rect.w, 0.02, 1), h = clamp(rect.h, 0.02, 1);
+    return {x:clamp(rect.x,0,1-w), y:clamp(rect.y,0,1-h), w, h, z:clamp(Math.round(rect.z || 0),0,7)};
+  }
   function restore() {
-    layout = null;
-    try {
-      const data = JSON.parse(localStorage.getItem(storageKey()));
-      if (sides.includes(data?.side) && Number.isFinite(data.size)) {
-        layout = {side: data.side, size: Math.min(65, Math.max(25, data.size))};
+    const data = read(key("pieces.v1"));
+    saved = null;
+    if (parts.every(([id]) => ["x","y","w","h","z"].every(prop => Number.isFinite(data?.[id]?.[prop]))))
+      saved = Object.fromEntries(parts.map(([id]) => [id,fit(data[id])]));
+  }
+  function place(node, rect) {
+    node.style.setProperty("--piece-x", rect.x * innerWidth + "px");
+    node.style.setProperty("--piece-y", rect.y * innerHeight + "px");
+    node.style.setProperty("--piece-w", rect.w * innerWidth + "px");
+    node.style.setProperty("--piece-h", rect.h * innerHeight + "px");
+    node.style.setProperty("--piece-z", rect.z);
+  }
+  function nativeLayout(useLegacy) {
+    app.removeAttribute("data-free-layout");
+    // Restore existing two-pane preferences until a new layout is saved.
+    const old = useLegacy && read(key("panels.v1"));
+    const valid = old && ["left","right","top","bottom"].includes(old.side) && Number.isFinite(old.size);
+    app.toggleAttribute("data-dev-panels", !!valid);
+    if (!valid) return;
+    const nav = nodes.nav.getBoundingClientRect();
+    let x=8, y=8, right=innerWidth-8, bottom=innerHeight-8;
+    if (nav.height > nav.width && nav.height > innerHeight/2) {
+      if (nav.left < innerWidth/2) x=nav.right+8; else right=nav.left-8;
+    } else if (nav.top > innerHeight/2) bottom=nav.top-8;
+    else if (nav.bottom < innerHeight/2) y=nav.bottom+8;
+    const a={x,y,w:right-x,h:bottom-y}, b={...a};
+    const horizontal=["left","right"].includes(old.side);
+    const axis=horizontal?"x":"y", dim=horizontal?"w":"h";
+    a[dim]=(b[dim]-8)*clamp(old.size,25,65)/100;
+    b[dim]-=a[dim]+8;
+    if (["left","top"].includes(old.side)) b[axis]+=a[dim]+8; else a[axis]+=b[dim]+8;
+    for (const [el,r] of [[document.querySelector("#player"),a],[nodes.content,b],[chat,b]])
+      if (el) for (const prop of ["x","y","w","h"]) el.style.setProperty("--pane-"+prop,r[prop]+"px");
+  }
+  function measure(useLegacy) {
+    nativeLayout(useLegacy);
+    const result = {};
+    for (const [id] of parts) {
+      let node = nodes[id];
+      if (id === "content" && chat && !chat.hidden && chat.getClientRects().length) node = chat;
+      let {x,y,width:w,height:h} = node.getBoundingClientRect();
+      if (id === "art" && !w) {
+        const parent = track.getBoundingClientRect();
+        const pseudo = getComputedStyle(track,"::before");
+        w = parseFloat(pseudo.width) || Math.min(parent.width || 120,120);
+        h = parseFloat(pseudo.height) || w;
+        x = parent.x + (parent.width-w)/2; y = parent.y;
       }
-    } catch {}
-  }
-  function workspace() {
-    let x = 8, y = 8, right = innerWidth - 8, bottom = innerHeight - 8;
-    const nav = dock.getBoundingClientRect();
-    if (nav.width && nav.height) {
-      if (nav.height > nav.width && nav.height > innerHeight / 2) {
-        if (nav.left < innerWidth / 2) x = nav.right + 8;
-        else right = nav.left - 8;
-      } else if (nav.top > innerHeight / 2) bottom = nav.top - 8;
-      else if (nav.bottom < innerHeight / 2) y = nav.bottom + 8;
+      if (!w || !h) { x=innerWidth*.04; y=innerHeight*.42; w=innerWidth*.46; h=innerHeight*.18; }
+      result[id] = fit({x:x/innerWidth,y:y/innerHeight,w:w/innerWidth,h:h/innerHeight,z:parts.findIndex(p=>p[0]===id)});
     }
-    return {x, y, w: Math.max(1, right-x), h: Math.max(1, bottom-y)};
+    return result;
   }
-  function place(el, r) {
-    for (const prop of ["x","y","w","h"]) el.style.setProperty("--pane-" + prop, r[prop] + "px");
-  }
-  function render() {
-    app.toggleAttribute("data-dev-panels", !!layout);
-    if (layout) {
-      const area = workspace();
-      const horizontal = ["left","right"].includes(layout.side);
-      const axis = horizontal ? "x" : "y";
-      const dim = horizontal ? "w" : "h";
-      const length = Math.max(2, area[dim] - 8);
-      const a = {...area}, b = {...area};
-      a[dim] = Math.round(length * layout.size / 100);
-      b[dim] = length - a[dim];
-      if (["left","top"].includes(layout.side)) b[axis] += a[dim] + 8;
-      else a[axis] += b[dim] + 8;
-      place(player, a);
-      place(main, b);
-      if (chat) place(chat, b);
+  function paint() {
+    const layout = dialog.open ? draft : saved;
+    if (!layout) { nativeLayout(true); return; }
+    app.removeAttribute("data-dev-panels");
+    app.setAttribute("data-free-layout","");
+    for (const [id] of parts) {
+      place(nodes[id],layout[id]);
+      if (id==="art") place(track,layout.art);
+      if (id==="content" && chat) place(chat,layout.content);
+      if (dialog.open) {
+        place(handles[id],layout[id]);
+        handles[id].classList.toggle("selected",id===selected);
+      }
     }
-    if (!dialog.open) return;
-    side.value = layout?.side || "";
-    size.value = layout?.size ?? 35;
-    size.disabled = !layout;
-    dialog.querySelector("output").textContent = layout ? size.value + "%" : "Auto";
-    const content = chat && !chat.hidden && chat.getClientRects().length ? chat : main;
-    [player, content].forEach((el, index) => {
-      const r = el.getBoundingClientRect();
-      place(handles[index], {x:r.left, y:r.top, w:r.width, h:r.height});
-    });
   }
-  function setSide(value) {
-    layout = sides.includes(value) ? {side:value, size:layout?.size ?? 35} : null;
-    render();
+  function select(id) {
+    selected = pick.value = id;
+    paint();
   }
-  function endDrag() {
-    drag = null;
-    delete dialog.dataset.drop;
-    dialog.querySelector(".dev-panel-hint").textContent = "";
+  function change(id, base, dx, dy, resize) {
+    const r = {...base};
+    if (resize) {
+      r.w = clamp(base.w+dx/innerWidth,Math.min(56/innerWidth,1-r.x),1-r.x);
+      r.h = clamp(base.h+dy/innerHeight,Math.min(30/innerHeight,1-r.y),1-r.y);
+    } else {
+      r.x += dx/innerWidth; r.y += dy/innerHeight;
+    }
+    draft[id] = fit(r);
+    reset = false;
+    paint();
   }
-  function target(event) {
-    const r = workspace();
-    const x = (event.clientX-r.x)/r.w, y = (event.clientY-r.y)/r.h;
-    if (Math.min(x,y) < 0 || Math.max(x,y) > 1) return null;
-    const distances = [x,1-x,y,1-y];
-    return sides[distances.indexOf(Math.min(...distances))];
-  }
-  for (const handle of handles) {
-    handle.onpointerdown = event => {
-      if (!event.isPrimary || event.button !== 0) return;
-      handle.setPointerCapture(event.pointerId);
-      drag = {id:event.pointerId, x:event.clientX, y:event.clientY};
+  for (const [id,label] of parts) {
+    nodes[id].dataset.layoutPiece = id;
+    pick.add(new Option(label,id));
+    const handle = document.createElement("div");
+    handle.className = "dev-piece";
+    handle.tabIndex = 0;
+    handle.setAttribute("role","group");
+    handle.setAttribute("aria-label",label);
+    const name = document.createElement("span");
+    name.textContent = label;
+    const grip = document.createElement("span");
+    grip.className = "dev-resize";
+    grip.textContent = "◢";
+    grip.title = "Resize " + label;
+    handle.append(name,grip);
+    handles[id] = handle;
+    dialog.insertBefore(handle,toolbar);
+    handle.onfocus = () => select(id);
+    handle.onpointerdown = e => {
+      if (!e.isPrimary || e.button !== 0) return;
+      e.preventDefault();
+      handle.focus({preventScroll:true});
+      select(id);
+      drag = {pointer:e.pointerId, base:{...draft[id]}, x:e.clientX,y:e.clientY,resize:e.target===grip};
+      handle.setPointerCapture(e.pointerId);
     };
-    handle.onpointermove = event => {
-      if (drag?.id !== event.pointerId) return;
-      const edge = target(event);
-      if (edge) dialog.dataset.drop = edge;
-      else delete dialog.dataset.drop;
-      dialog.querySelector(".dev-panel-hint").textContent = edge ? handle.textContent + " → " + edge : "";
+    handle.onpointermove = e => {
+      if (drag?.pointer===e.pointerId && handle.hasPointerCapture(e.pointerId))
+        change(id,drag.base,e.clientX-drag.x,e.clientY-drag.y,drag.resize);
     };
-    handle.onpointerup = event => {
-      if (drag?.id !== event.pointerId) return;
-      const edge = target(event);
-      if (edge && Math.hypot(event.clientX-drag.x,event.clientY-drag.y) > 6)
-        setSide(handle.dataset.pane === "player" ? edge : opposite[edge]);
-      endDrag();
+    handle.onpointerup = e => {
+      if (drag?.pointer === e.pointerId)
+        change(id,drag.base,e.clientX-drag.x,e.clientY-drag.y,drag.resize);
     };
-    handle.onlostpointercapture = endDrag;
+    handle.onpointercancel = e => {
+      if (drag?.pointer === e.pointerId) { draft[id]=drag.base; paint(); }
+    };
+    handle.onlostpointercapture = () => { drag=null; };
+    handle.onkeydown = e => {
+      const delta = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+      if (!delta) return;
+      e.preventDefault();
+      change(id,draft[id],delta[0]*8,delta[1]*8,e.shiftKey);
+    };
   }
+  if (chat) chat.dataset.layoutPiece="content";
   launch.onclick = () => {
     document.querySelector("#settingsModal .app-dialog-close").click();
-    initial = layout && {...layout};
+    draft = saved ? structuredClone(saved) : measure(true);
+    reset = false;
     dialog.showModal();
-    render();
+    select(selected);
   };
-  side.onchange = () => setSide(side.value);
-  size.oninput = () => { if (layout) { layout.size = Number(size.value); render(); } };
-  dialog.querySelector("[data-reset]").onclick = () => setSide("");
-  dialog.oncancel = () => { layout = initial; render(); };
-  dialog.querySelector("[data-cancel]").onclick = () => { layout = initial; render(); dialog.close(); };
+  pick.onchange = () => { select(pick.value); handles[selected].focus(); };
+  dialog.querySelector("[data-front]").onclick = () => {
+    const previous=draft[selected].z;
+    for (const [id] of parts) if (draft[id].z>previous) draft[id].z--;
+    draft[selected].z=parts.length-1;
+    reset=false; paint();
+  };
+  dialog.querySelector("[data-toolbar]").onclick = () => toolbar.classList.toggle("at-top");
+  dialog.querySelector("[data-reset]").onclick = () => { draft=measure(false); reset=true; paint(); };
+  dialog.querySelector("[data-cancel]").onclick = () => dialog.close();
   dialog.querySelector("[data-save]").onclick = () => {
     try {
-      if (layout) localStorage.setItem(storageKey(), JSON.stringify(layout));
-      else localStorage.removeItem(storageKey());
-    } catch { dialog.querySelector(".dev-panel-hint").textContent = "Couldn’t save this layout on this device."; return; }
-    dialog.close();
+      if (reset) { localStorage.removeItem(key("panels.v1")); localStorage.removeItem(key("pieces.v1")); }
+      else localStorage.setItem(key("pieces.v1"),JSON.stringify(draft));
+    } catch { dialog.querySelector("output").textContent="Couldn’t save on this device."; return; }
+    restore(); dialog.close();
   };
-  dialog.onclose = () => { endDrag(); document.querySelector('#sidebar [onclick^="openSettings"]')?.focus(); };
-  window.addEventListener("resize", render);
-  narrow.addEventListener("change", () => { restore(); initial = layout && {...layout}; render(); });
-  new ResizeObserver(render).observe(dock);
+  dialog.onclose = () => { drag=null; draft=null; dialog.querySelector("output").textContent=""; paint(); };
+  window.addEventListener("resize",paint);
+  compact.addEventListener("change",() => { if (dialog.open) dialog.close(); restore(); paint(); });
   restore();
-  render();
+  paint();
 }
 async function loadApp() {
   showLoading("loading…");
