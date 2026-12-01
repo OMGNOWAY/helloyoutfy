@@ -1897,7 +1897,7 @@ body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] #player
 body:has(#devLayoutCanvas) #app[data-free-layout] :is(#player [data-layout-piece], #sidebar, #mainContent, #ycWorkspace),
 body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-track:has(#playerImg[style*="display: none"])::before,
 #devLayoutCanvas .dev-piece {
-  position: fixed !important;
+  position: absolute !important;
   inset: var(--piece-y) auto auto var(--piece-x) !important;
   width: var(--piece-w) !important; height: var(--piece-h) !important;
   max-width: none !important; max-height: none !important; min-width: 0 !important; min-height: 0 !important;
@@ -1909,8 +1909,8 @@ body #app[data-free-layout] #player #playerImg { object-fit: cover; object-posit
 body #app[data-free-layout] #player #playerEmbed { display: flex !important; }
 body #app[data-free-layout] #mainContent { overflow: auto !important; }
 #devLayoutCanvas {
-  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
-  margin: 0; padding: 0; border: 0; background: transparent; color: var(--layout-ink, white);
+  position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; box-sizing: border-box; overflow: hidden; background: transparent; color: var(--layout-ink, white);
 }
 #devLayoutCanvas::backdrop { background: #0003; }
 #devLayoutCanvas .dev-piece {
@@ -1945,7 +1945,49 @@ body:has(#devLayoutCanvas) #app[data-free-layout] :is(#player [data-layout-piece
   translate: none !important; scale: none !important; rotate: none !important; max-inline-size: none !important;
 }
 body:has(#devLayoutCanvas) #app[data-free-layout] #sidebar { justify-content: safe center !important; overflow-x: auto !important; }
-body:has(#devLayoutCanvas) #app[data-free-layout] #player #playerEmbedStage { min-height: 0 !important; height: 100% !important; }
+/* The native player sets min-height and sizing with important declarations.
+   Use more specific rules so the editor's rectangle always wins at every zoom. */
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] #player :is(#playerImg, #playerEmbed, .player-info, .player-controls-section, .player-right) {
+  position: absolute !important; inset: var(--piece-y) auto auto var(--piece-x) !important;
+  width: var(--piece-w) !important; height: var(--piece-h) !important;
+  min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important;
+  margin: 0 !important; box-sizing: border-box !important; align-self: auto !important;
+}
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] #player .player-track:has(#playerImg[style*="display: none"])::before {
+  position: absolute !important; inset: var(--piece-y) auto auto var(--piece-x) !important;
+  width: var(--piece-w) !important; height: var(--piece-h) !important;
+  margin: 0 !important; box-sizing: border-box;
+}
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] :is(#sidebar,#mainContent,#ycWorkspace) {
+  position: absolute !important; inset: var(--piece-y) auto auto var(--piece-x) !important;
+  width: var(--piece-w) !important; height: var(--piece-h) !important;
+  min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important;
+  margin: 0 !important; box-sizing: border-box !important;
+}
+body:has(#devLayoutCanvas) #app[data-free-layout] #player #playerEmbedStage {
+  position: relative; flex: 1 1 auto; width: 100%; min-height: 0 !important; height: 100% !important;
+  transform-style: preserve-3d;
+}
+body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-embed-face {
+  position: absolute; inset: 0; display: flex; flex-direction: column; box-sizing: border-box; overflow: auto;
+  backface-visibility: hidden; -webkit-backface-visibility: hidden; padding: clamp(8px, 1vw, 16px);
+}
+body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-embed-eq { transform: rotateY(180deg); }
+body:has(#devLayoutCanvas) #app[data-free-layout] #player #playerEmbedStage.flipped { transform: rotateY(180deg); }
+body:has(#devLayoutCanvas) #app[data-free-layout] #player #playerEmbedLyricsContent { flex: 1 1 0; min-height: 0; }
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] #player #playerEmbed[data-dev-removed],
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] #player #playerImg[data-dev-removed] { display: none !important; }
+/* The original layout must also remain proportional when zooming out. */
+@media (min-width: 861px) {
+  body.big-lyrics-layout #app:not([data-free-layout]):not([data-dev-panels]) #player {
+    --layout-cover: min(100%, 33dvh, 27vw);
+    height: calc(100% + 102px - clamp(12px, 2.5vh, 28px)) !important;
+    overflow-y: auto !important;
+  }
+  body.big-lyrics-layout #app:not([data-free-layout]):not([data-dev-panels]) #player .player-track {
+    flex-direction: column !important;
+  }
+}
 body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-info { overflow: hidden !important; }
 body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-controls-section { justify-content: center; }
 body:has(#devLayoutCanvas) #app[data-free-layout] #mainContent { padding-bottom: 12px !important; scroll-padding-bottom: 12px !important; }
@@ -1958,7 +2000,7 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
 /* Large mini panels use the existing Big Lyrics presentation with local dimensions. */
 #player #playerEmbedLyricsContent[data-dev-big-lyrics] {
   --full-lyrics-ink: var(--layout-ink, var(--text-primary, #fff));
-  --full-lyrics-muted: color-mix(in srgb, var(--full-lyrics-ink) 48%, transparent);
+  --full-lyrics-muted: color-mix(in srgb, var(--full-lyrics-ink) 72%, transparent);
   overflow: auto; min-height: 0; padding: 0 8px;
 }
 #player #playerEmbedLyricsContent[data-dev-big-lyrics]:has(> am-lyrics) { overflow: hidden; }
@@ -1972,6 +2014,9 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
 #player #playerEmbedLyricsContent[data-dev-big-lyrics]:has(.lyrics-line[role="button"]):not(:has(> am-lyrics))::before,
 #player #playerEmbedLyricsContent[data-dev-big-lyrics]:has(.lyrics-line[role="button"]):not(:has(> am-lyrics))::after {
   content: ""; display: block; height: var(--full-lyrics-edge-space, 100px); pointer-events: none;
+}
+#player #playerEmbedLyricsContent[data-dev-big-lyrics]:has(.lyrics-line[role="button"]):not(:has(> am-lyrics))::before {
+  height: var(--full-lyrics-start-space, 16px);
 }
 </style>
 <div class="app" id="app">
