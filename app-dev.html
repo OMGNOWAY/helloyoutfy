@@ -1806,7 +1806,7 @@ body.big-lyrics-layout #player :is(#progressBar, .player-right .volume-slider).i
 
 /* The main player declares display with !important on desktop. Hide the
    entire normal UI here while keeping the shared backdrop and fullscreen view. */
-body.big-lyrics-layout.full-lyrics-open #app :is(#sidebar, #mainContent, #player, #lyricsPanel, #effectsPanel, #ycWorkspace, #ycPanel) {
+body.full-lyrics-open:is(.big-lyrics-layout, :has(#app[data-free-layout])) #app :is(#sidebar, #mainContent, #player, #lyricsPanel, #effectsPanel, #ycWorkspace, #ycPanel) {
   display: none !important;
 }
 
@@ -1888,8 +1888,8 @@ body:has(#devLayoutCanvas) #app[data-dev-panels] :is(#player, #mainContent, #ycW
 body:has(#devLayoutCanvas) #app[data-dev-panels] :is(#player, #mainContent) { overflow: auto !important; }
 /* Keep the original player ancestry for playback handlers and themes.
    In a free layout only its individual parts generate positioned boxes. */
-body:has(#devLayoutCanvas) #app[data-free-layout] #player,
-body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-track {
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] #player,
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] #player .player-track {
   display: contents !important;
   transform: none !important; filter: none !important; backdrop-filter: none !important;
   contain: none !important;
