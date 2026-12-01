@@ -2022,8 +2022,8 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
 #player #playerEmbedLyricsContent[data-dev-big-lyrics]:has(> am-lyrics) { overflow: hidden; }
 #player #playerEmbedLyricsContent[data-dev-big-lyrics] > am-lyrics { display: block; width: 100%; height: 100%; background: transparent; }
 #player #playerEmbedLyricsContent[data-dev-big-lyrics] .lyrics-line {
-  margin: 0 0 16px; padding: 0; background: transparent; border: 0; box-shadow: none;
-  color: var(--full-lyrics-muted); font-size: var(--full-lyrics-size, 32px); font-weight: 740;
+  margin: 0 0 calc(16px * var(--dev-mini-line-spacing, 1)); padding: 0; background: transparent; border: 0; box-shadow: none;
+  color: var(--full-lyrics-muted); font-size: calc(var(--full-lyrics-size, 32px) * var(--dev-mini-font-scale, 1)); font-weight: 740;
   line-height: 1.17; letter-spacing: -.032em; transform: none;
 }
 #player #playerEmbedLyricsContent[data-dev-big-lyrics] .lyrics-line:is(.active,:hover) { color: var(--full-lyrics-ink); opacity: 1; }
