@@ -1,0 +1,42 @@
+name: DEV Browser Performance Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    name: Compare lyrics rendering modes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out dev files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Playwright in temporary directory
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/youtify-browser" --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/youtify-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Run real dev app with local test fixtures
+        shell: bash
+        env:
+          CI: 'true'
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/youtify-browser/node_modules"
+          node .github/scripts/dev-browser-test.cjs
+      - name: Upload screenshots, traces and performance reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-browser-results
+          path: dev-browser-results/
+          if-no-files-found: warn
+          retention-days: 7
