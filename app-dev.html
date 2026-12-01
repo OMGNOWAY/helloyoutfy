@@ -1876,6 +1876,14 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
     animation-duration: .01ms !important;
   }
 }
+#devLayoutEditor summary { cursor: pointer; font-weight: 650; }
+#devLayoutEditor p, #devLayoutEditor output { font-size: .85rem; }
+#devLayoutEditor h5 { margin: 1rem 0 .35rem; font-size: .95rem; }
+.dev-layout-row { display: flex; align-items: center; gap: .35rem; border-radius: .5rem; border: 1px solid transparent; }
+.dev-layout-row.drop-target { background: var(--layout-active, #8883); border-color: currentColor; }
+.dev-layout-handle { flex: 1; padding: .65rem .35rem; cursor: grab; touch-action: none; user-select: none; }
+.dev-layout-reset { margin-top: 1rem; }
+#devLayoutEditor output { display: block; }
 </style>
 <div class="app" id="app">
   <aside class="sidebar" id="sidebar">
@@ -4141,6 +4149,13 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
       <div class="app-dialog-body settings-content">
         <section class="settings-page dialog-stack" id="settings-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance">
           <h3>Appearance</h3>
+          <details id="devLayoutEditor" class="dialog-card settings-card">
+            <summary>Customize layout</summary>
+            <p>Drag a name onto another row or use the arrows. Changes save on this device.</p>
+            <div class="dev-layout-groups"></div>
+            <button type="button" class="btn secondary dev-layout-reset">Reset layout</button>
+            <output aria-live="polite"></output>
+          </details>
           <div class="dialog-card settings-card settings-section">
             <h4 class="dialog-card-title">Theme</h4>
             <div class="theme-grid" id="themeGrid">
