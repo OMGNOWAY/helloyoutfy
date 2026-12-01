@@ -1876,14 +1876,42 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
     animation-duration: .01ms !important;
   }
 }
-#devLayoutEditor summary { cursor: pointer; font-weight: 650; }
-#devLayoutEditor p, #devLayoutEditor output { font-size: .85rem; }
-#devLayoutEditor h5 { margin: 1rem 0 .35rem; font-size: .95rem; }
-.dev-layout-row { display: flex; align-items: center; gap: .35rem; border-radius: .5rem; border: 1px solid transparent; }
-.dev-layout-row.drop-target { background: var(--layout-active, #8883); border-color: currentColor; }
-.dev-layout-handle { flex: 1; padding: .65rem .35rem; cursor: grab; touch-action: none; user-select: none; }
-.dev-layout-reset { margin-top: 1rem; }
-#devLayoutEditor output { display: block; }
+/* Apply custom bounds only while a saved layout or preview is active. */
+body:has(#devLayoutCanvas) #app[data-dev-panels] :is(#player, #mainContent, #ycWorkspace),
+#devLayoutCanvas [data-pane] {
+  position: fixed !important;
+  inset: var(--pane-y) auto auto var(--pane-x) !important;
+  width: var(--pane-w) !important; height: var(--pane-h) !important;
+  max-width: none !important; max-height: none !important;
+  min-width: 0 !important; min-height: 0 !important;
+  margin: 0 !important; box-sizing: border-box; transform: none !important;
+}
+body:has(#devLayoutCanvas) #app[data-dev-panels] :is(#player, #mainContent) { overflow: auto !important; }
+#devLayoutCanvas {
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; background: transparent; color: var(--layout-ink, white);
+}
+#devLayoutCanvas::backdrop { background: #0003; }
+#devLayoutCanvas [data-pane] {
+  display: grid; place-items: center; border: 2px dashed var(--layout-focus, #aba1ff);
+  border-radius: 14px; background: #14151c30; touch-action: none; cursor: grab;
+  font: 600 1rem system-ui; text-shadow: 0 1px 5px black; color: white; user-select: none;
+}
+#devLayoutCanvas [data-pane]:active { cursor: grabbing; }
+#devLayoutCanvas .dev-panel-tools {
+  position: absolute; left: 50%; bottom: max(6px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+  width: max-content; max-width: 96%; box-sizing: border-box; padding: 10px;
+  background: var(--layout-solid, #20232b); border-radius: 12px; box-shadow: 0 2px 16px #0006;
+}
+#devLayoutCanvas label { display: inline-flex; align-items: center; gap: 5px; }
+#devLayoutCanvas input { width: 72px; }
+#devLayoutCanvas select { font: inherit; }
+#devLayoutCanvas::after { content: ""; position: fixed; pointer-events: none; background: var(--layout-focus, #aba1ff); }
+#devLayoutCanvas[data-drop=top]::after { inset: 0 0 auto; height: 5px; }
+#devLayoutCanvas[data-drop=bottom]::after { inset: auto 0 0; height: 5px; }
+#devLayoutCanvas[data-drop=left]::after { inset: 0 auto 0 0; width: 5px; }
+#devLayoutCanvas[data-drop=right]::after { inset: 0 0 0 auto; width: 5px; }
 </style>
 <div class="app" id="app">
   <aside class="sidebar" id="sidebar">
@@ -4119,6 +4147,19 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
   </dialog>
 </dialog>
 
+<dialog id="devLayoutCanvas" aria-label="Edit app layout" aria-describedby="devPanelHelp">
+  <div data-pane="player">Player</div>
+  <div data-pane="content">Main content</div>
+  <div class="dev-panel-tools">
+    <span id="devPanelHelp">Drag either panel to an edge.</span>
+    <label>Player <select autofocus><option value="">Default</option><option value="left">Left</option><option value="right">Right</option><option value="top">Top</option><option value="bottom">Bottom</option></select></label>
+    <label>Size <input type="range" min="25" max="65"><output></output></label>
+    <button class="btn secondary" type="button" data-reset>Reset</button>
+    <button class="btn secondary" type="button" data-cancel>Cancel</button>
+    <button class="btn primary" type="button" data-save>Save</button>
+    <span class="dev-panel-hint" role="status"></span>
+  </div>
+</dialog>
 <div class="app-dialog-overlay" id="settingsModal">
   <div class="app-dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <header class="app-dialog-header">
@@ -4149,13 +4190,7 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
       <div class="app-dialog-body settings-content">
         <section class="settings-page dialog-stack" id="settings-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance">
           <h3>Appearance</h3>
-          <details id="devLayoutEditor" class="dialog-card settings-card">
-            <summary>Customize layout</summary>
-            <p>Drag a name onto another row or use the arrows. Changes save on this device.</p>
-            <div class="dev-layout-groups"></div>
-            <button type="button" class="btn secondary dev-layout-reset">Reset layout</button>
-            <output aria-live="polite"></output>
-          </details>
+          <button id="devLayoutEditor" class="btn secondary" type="button" aria-haspopup="dialog">Edit app layout</button>
           <div class="dialog-card settings-card settings-section">
             <h4 class="dialog-card-title">Theme</h4>
             <div class="theme-grid" id="themeGrid">
