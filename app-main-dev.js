@@ -8465,7 +8465,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         // Several lines can stay highlighted during a duet or an overlap.
         // Follow the same primary line as the renderer, including its lookahead.
         const primary = el.currentPrimaryActiveLine;
-        const full = el.parentElement?.id === 'fullLyricsContent';
+        const full = this.isBigAmHost(el.parentElement);
         if (full && el.footerElement?.classList.contains('active')) return null;
         if (primary && root.contains(primary) && primary.classList.contains('lyrics-line') &&
             !(full && primary.classList.contains('lyrics-footer'))) return primary;
@@ -8482,11 +8482,11 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     }
     amFollowMargin(height) {
         // The fullscreen edge fade visually clips lines before the physical edge.
-        return this.amEl?.parentElement?.id === 'fullLyricsContent' ? height * .08 : Math.min(8, height * .1);
+        return this.isBigAmHost() ? height * .08 : Math.min(8, height * .1);
     }
     amFollowBounds(container, line) {
         const view = container.getBoundingClientRect();
-        const full = this.amEl?.parentElement?.id === 'fullLyricsContent';
+        const full = this.isBigAmHost();
         const rectFor = el => {
             // The native spring can translate a line visually after scrollTop has
             // reached its destination. Use the settled geometry in fullscreen.
@@ -8545,7 +8545,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             if (typeof el.setUserScrolling === 'function') el.setUserScrolling(false);
             else { container.classList.remove('user-scrolling'); el.isUserScrolling = false; }
         }
-        const full = el.parentElement?.id === 'fullLyricsContent';
+        const full = this.isBigAmHost(el.parentElement);
         if (full && el._youtifyFullscreenScroll) {
             const top = this.getFullscreenAmScrollTop(container, line);
             if (Math.abs(container.scrollTop - top) > 1) el.scrollToActiveLineYouLy(line, true);
@@ -8591,7 +8591,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     }
     applyAmFocus() {
         if (!this.amEl) return;
-        const plain = this.amEl.parentElement?.id === 'playerEmbedLyricsContent';
+        const plain = this.amEl.parentElement?.id === 'playerEmbedLyricsContent' && !this.isBigAmHost();
         this.amEl.toggleAttribute('data-yl-focus', !!this.amFocus && !plain);
         this.amEl.toggleAttribute('data-yl-fade', !!this.amFade && !plain);
     }
@@ -8985,7 +8985,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             const container = root?.querySelector('.lyrics-container');
             if (!container) return;
             const line = this.getAmCurrentLine();
-            const fullscreen = el.parentElement?.id === 'fullLyricsContent';
+            const fullscreen = this.isBigAmHost(el.parentElement);
             // Layout changes can retarget a running fullscreen spring after reflow.
             if (!force && !(fullscreen && layoutChanged) &&
                 (el.lineSprings?.size || (!fullscreen && el.isProgrammaticScroll))) return;
@@ -8994,7 +8994,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
                 this.scrollAmLineIntoView(container, line, force && firstSnap); firstSnap = false;
             }
         };
-        if (el.parentElement?.id === 'fullLyricsContent') {
+        if (this.isBigAmHost(el.parentElement)) {
             requestAnimationFrame(snap);
             return;
         }
@@ -9003,11 +9003,14 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         setTimeout(snap, 150);
         setTimeout(snap, 400);
     }
+    isBigAmHost(host = this.amEl?.parentElement) {
+        return host?.id === 'fullLyricsContent' || (host?.id === 'playerEmbedLyricsContent' && host.hasAttribute('data-dev-big-lyrics'));
+    }
     styleAmForHost(host) {
-        const fullScreen = host.id === 'fullLyricsContent';
+        const fullScreen = this.isBigAmHost(host);
         const embedded = host.id === 'playerEmbedLyricsContent';
         const baseSize = fullScreen ? 'var(--full-lyrics-size, 34px)' : embedded ? '17px' : '20px';
-        const plainPanel = embedded;
+        const plainPanel = embedded && !fullScreen;
         const size = `calc(${baseSize} * ${plainPanel ? 1 : (this.amFontScale || 1)})`;
         const spacing = `calc(${fullScreen ? 'clamp(12 * var(--full-lyrics-unit, 1px), 2.5dvh, 26 * var(--full-lyrics-unit, 1px))' : '10px'} * ${plainPanel ? 1 : (this.amSpacing || 1)})`;
         const style = this.amEl.style;
@@ -9044,7 +9047,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         // am-lyrics 1.8.7 sends lyric, gap, and footer motion through this method.
         // Keep one scroll engine so the footer can't compete with the active line.
         el.animateScrollYouLy = (offset, force, duration, line) => {
-            if (el.parentElement?.id !== 'fullLyricsContent' || this.amEl !== el) {
+            if (!this.isBigAmHost(el.parentElement) || this.amEl !== el) {
                 return animate(offset, force, duration, line);
             }
             const container = el.lyricsContainer;
@@ -11389,6 +11392,43 @@ const PlayerEmbed = (function () {
 
   function isEmbedActive() {
     return !!embedEl && getComputedStyle(embedEl).display !== 'none';
+  }
+
+  // Reuse the single shared renderer; change its presentation rather than
+  // mounting or fetching a second copy of the lyrics.
+  if (embedLyrics && typeof ResizeObserver === 'function') {
+    let previous = false, previousSize = '';
+    let frame = 0;
+    const resizeLyrics = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const w = embedLyrics.clientWidth, h = embedLyrics.clientHeight;
+        if (!w || !h) return;
+        const large = previous ? w >= 340 && h >= 270 : w >= 360 && h >= 300;
+        const size = w + 'x' + h;
+        if (large === previous && (!large || size === previousSize)) return;
+        const changed = large !== previous;
+        previous = large; previousSize = size;
+        embedLyrics.toggleAttribute('data-dev-big-lyrics', large);
+        if (large) {
+          embedLyrics.style.setProperty('--full-lyrics-size', Math.max(26, Math.min(48, w * .072, h * .14)) + 'px');
+          embedLyrics.style.setProperty('--full-lyrics-edge-space', Math.round(h * .45) + 'px');
+          embedLyrics.style.setProperty('--full-lyrics-unit', Math.max(.7, Math.min(1.2, h / 450)) + 'px');
+        } else {
+          for (const prop of ['--full-lyrics-size','--full-lyrics-edge-space','--full-lyrics-unit']) embedLyrics.style.removeProperty(prop);
+        }
+        const manager = lyricsManager;
+        if (manager?.amEl?.parentElement === embedLyrics) {
+          manager.styleAmForHost(embedLyrics);
+          if (changed) manager.applyAmFocus();
+          manager.jumpAmToCurrentLine(false, true);
+        } else if (!manager?.amActive) {
+          const active = embedLyrics.querySelector('.lyrics-line.active');
+          if (active) embedLyrics.scrollTop = Utils.centeredLyricsTop(embedLyrics, active);
+        }
+      });
+    };
+    new ResizeObserver(resizeLyrics).observe(embedLyrics);
   }
 
   // --- Live lyrics mirroring -------------------------------------------
