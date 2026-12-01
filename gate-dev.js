@@ -256,20 +256,21 @@ function setupLayoutEditor() {
     if (recovery) recovery.hidden = true;
   };
   function fit(rect) {
-    const w = clamp(rect.w, 0.02, 1), h = clamp(rect.h, 0.02, 1);
-    return {x:clamp(rect.x,0,1-w), y:clamp(rect.y,0,1-h), w, h, z:clamp(Math.round(rect.z || 0),0,7), hidden:rect.hidden === true};
+    const gutter = .012;
+    const w = clamp(rect.w, 0.02, 1-2*gutter), h = clamp(rect.h, 0.02, 1-2*gutter);
+    return {x:clamp(rect.x,gutter,1-gutter-w), y:clamp(rect.y,gutter,1-gutter-h), w, h, z:clamp(Math.round(rect.z || 0),0,7), hidden:rect.hidden === true};
   }
   function restore() {
-    const data = read(storageKey) ?? read(key("pieces.v1")) ?? read("youtify.dev.pieces.v1." + (compact.matches ? "wide" : "compact"));
+    const data = read(storageKey) ?? read(key("pieces.v1"));
     saved = null;
     if (parts.every(([id]) => ["x","y","w","h","z"].every(prop => Number.isFinite(data?.[id]?.[prop]))))
       saved = Object.fromEntries(parts.map(([id]) => [id,fit(data[id])]));
   }
   function place(node, rect) {
-    node.style.setProperty("--piece-x", rect.x * 100 + "vw");
-    node.style.setProperty("--piece-y", rect.y * 100 + "dvh");
-    node.style.setProperty("--piece-w", rect.w * 100 + "vw");
-    node.style.setProperty("--piece-h", rect.h * 100 + "dvh");
+    node.style.setProperty("--piece-x", rect.x * 100 + "%");
+    node.style.setProperty("--piece-y", rect.y * 100 + "%");
+    node.style.setProperty("--piece-w", rect.w * 100 + "%");
+    node.style.setProperty("--piece-h", rect.h * 100 + "%");
     node.style.setProperty("--piece-z", rect.z);
   }
   function nativeLayout(useLegacy) {
@@ -306,9 +307,11 @@ function setupLayoutEditor() {
       if (id === "art" && !w) {
         const parent = track.getBoundingClientRect();
         const pseudo = getComputedStyle(track,"::before");
-        w = parseFloat(pseudo.width) || Math.min(parent.width || 120,120);
-        h = parseFloat(pseudo.height) || w;
-        x = parent.x + (parent.width-w)/2; y = parent.y;
+        const info = nodes.info.getBoundingClientRect();
+        const available = Math.max(0, info.top - parent.top - (parseFloat(getComputedStyle(track).rowGap) || 0));
+        const side = Math.min(parent.width || 120, available || parseFloat(pseudo.width) || 120);
+        w = h = side;
+        x = parent.x + (parent.width-side)/2; y = parent.y;
       }
       if (!w || !h) { x=innerWidth*.04; y=innerHeight*.42; w=innerWidth*.46; h=innerHeight*.18; }
       result[id] = fit({x:x/v.w,y:y/v.h,w:w/v.w,h:h/v.h,z:parts.findIndex(p=>p[0]===id)});
@@ -380,8 +383,8 @@ function setupLayoutEditor() {
     const r = {...base};
     const v = viewport();
     if (resize) {
-      r.w = clamp(base.w+dx/v.w,Math.min(56/v.w,1-r.x),1-r.x);
-      r.h = clamp(base.h+dy/v.h,Math.min(30/v.h,1-r.y),1-r.y);
+      r.w = clamp(base.w+dx/v.w,Math.min(56/v.w,1-.012-r.x),1-.012-r.x);
+      r.h = clamp(base.h+dy/v.h,Math.min(30/v.h,1-.012-r.y),1-.012-r.y);
     } else {
       r.x += dx/v.w; r.y += dy/v.h;
     }
