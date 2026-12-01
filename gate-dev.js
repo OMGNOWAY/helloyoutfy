@@ -226,6 +226,10 @@ function setupLayoutEditor() {
   if (!launch || !dialog || launch.dataset.ready) return;
   const pick = dialog.querySelector("[data-element]");
   const presets = dialog.querySelector("[data-preset]");
+  const presetName = dialog.querySelector("[data-preset-name]");
+  const presetDelete = dialog.querySelector("[data-preset-delete]");
+  const snap = dialog.querySelector("[data-snap]");
+  const status = dialog.querySelector("output");
   const visibility = dialog.querySelector("[data-visibility]");
   const recovery = document.querySelector("#devLayoutRecovery");
   const toolbar = dialog.querySelector(".dev-panel-tools");
@@ -250,21 +254,57 @@ function setupLayoutEditor() {
   const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   let saved, draft, drag, selected = "art", reset = false;
   const storageKey = "youtify.dev.pieces.v2";
+  const presetKey = "youtify.dev.custom-presets.v1";
+  let customPresets = [];
   const viewport = () => ({w: document.documentElement.clientWidth || innerWidth, h: document.documentElement.clientHeight || innerHeight});
   const clearHidden = () => {
     for (const node of [...Object.values(nodes),chat,track].filter(Boolean)) node.removeAttribute("data-dev-removed");
     if (recovery) recovery.hidden = true;
   };
   function fit(rect) {
-    const gutter = .012;
-    const w = clamp(rect.w, 0.02, 1-2*gutter), h = clamp(rect.h, 0.02, 1-2*gutter);
-    return {x:clamp(rect.x,gutter,1-gutter-w), y:clamp(rect.y,gutter,1-gutter-h), w, h, z:clamp(Math.round(rect.z || 0),0,7), hidden:rect.hidden === true};
+    const w = clamp(rect.w, .02, 2), h = clamp(rect.h, .02, 2);
+    // Only a small retrievable strip must remain visible. The element itself
+    // can cross every edge; size never limits movement inside the canvas.
+    const v = viewport();
+    const gripX = Math.min(w, 24 / v.w), gripY = Math.min(h, 24 / v.h);
+    return {x:clamp(rect.x,gripX-w,1-gripX), y:clamp(rect.y,gripY-h,1-gripY), w, h, z:clamp(Math.round(rect.z || 0),0,7), hidden:rect.hidden === true};
+  }
+  function normalizeLayout(data) {
+    if (!parts.every(([id]) => ["x","y","w","h","z"].every(prop => Number.isFinite(data?.[id]?.[prop])))) return null;
+    return Object.fromEntries(parts.map(([id]) => [id,fit(data[id])]));
   }
   function restore() {
-    const data = read(storageKey) ?? read(key("pieces.v1"));
-    saved = null;
-    if (parts.every(([id]) => ["x","y","w","h","z"].every(prop => Number.isFinite(data?.[id]?.[prop]))))
-      saved = Object.fromEntries(parts.map(([id]) => [id,fit(data[id])]));
+    saved = normalizeLayout(read(storageKey) ?? read(key("pieces.v1")));
+  }
+  function loadCustomPresets() {
+    const data = read(presetKey);
+    customPresets = Array.isArray(data) ? data.filter(p => p && typeof p.id === "string" && typeof p.name === "string" && normalizeLayout(p.layout)).map(p => ({id:p.id,name:p.name.slice(0,60),layout:normalizeLayout(p.layout)})) : [];
+    renderPresets();
+  }
+  function renderPresets(value = "") {
+    presets.querySelector("[data-custom-presets]")?.remove();
+    if (customPresets.length) {
+      const group = document.createElement("optgroup");
+      group.label = "Your saved presets";
+      group.dataset.customPresets = "";
+      for (const p of customPresets) group.append(new Option(p.name,"custom:"+p.id));
+      presets.append(group);
+    }
+    presets.value = value;
+    presetDelete.disabled = !presets.value.startsWith("custom:");
+  }
+  function persistPresets(next, value) {
+    try { localStorage.setItem(presetKey,JSON.stringify(next)); }
+    catch { status.textContent="Couldn’t save presets on this device."; return false; }
+    customPresets = next;
+    renderPresets(value);
+    return true;
+  }
+  function markEdited() {
+    // Keep the name available for saving an edited version.
+    presets.value = "";
+    presetDelete.disabled = true;
+    reset = false;
   }
   function place(node, rect) {
     node.style.setProperty("--piece-x", rect.x * 100 + "%");
@@ -354,7 +394,7 @@ function setupLayoutEditor() {
   function paint() {
     const layout = dialog.open ? draft : saved;
     if (!layout) { nativeLayout(true); return; }
-    if (recovery) recovery.hidden = !layout.nav.hidden;
+    if (recovery) { const n=layout.nav; recovery.hidden = !n.hidden && n.x>=0 && n.y>=0 && n.x+n.w<=1 && n.y+n.h<=1; }
     app.removeAttribute("data-dev-panels");
     app.setAttribute("data-free-layout","");
     for (const [id] of parts) {
@@ -383,14 +423,19 @@ function setupLayoutEditor() {
     const r = {...base};
     const v = viewport();
     if (resize) {
-      r.w = clamp(base.w+dx/v.w,Math.min(56/v.w,1-.012-r.x),1-.012-r.x);
-      r.h = clamp(base.h+dy/v.h,Math.min(30/v.h,1-.012-r.y),1-.012-r.y);
+      r.w = clamp(base.w+dx/v.w,Math.max(.02,Math.min(.1,56/v.w)),2);
+      r.h = clamp(base.h+dy/v.h,Math.max(.02,Math.min(.1,30/v.h)),2);
     } else {
       r.x += dx/v.w; r.y += dy/v.h;
+      if (snap.checked) {
+        if (Math.abs(r.x*v.w)<12) r.x=0;
+        else if (Math.abs((r.x+r.w-1)*v.w)<12) r.x=1-r.w;
+        if (Math.abs(r.y*v.h)<12) r.y=0;
+        else if (Math.abs((r.y+r.h-1)*v.h)<12) r.y=1-r.h;
+      }
     }
     draft[id] = fit(r);
-    presets.value = "";
-    reset = false;
+    markEdited();
     paint();
   }
   for (const [id,label] of parts) {
@@ -418,6 +463,7 @@ function setupLayoutEditor() {
       select(id);
       drag = {pointer:e.pointerId, base:{...draft[id]}, x:e.clientX,y:e.clientY,resize:e.target===grip};
       handle.setPointerCapture(e.pointerId);
+      dialog.dataset.dragging = "";
     };
     handle.onpointermove = e => {
       if (drag?.pointer===e.pointerId && handle.hasPointerCapture(e.pointerId))
@@ -430,7 +476,7 @@ function setupLayoutEditor() {
     handle.onpointercancel = e => {
       if (drag?.pointer === e.pointerId) { draft[id]=drag.base; paint(); }
     };
-    handle.onlostpointercapture = () => { drag=null; };
+    handle.onlostpointercapture = () => { drag=null; delete dialog.dataset.dragging; };
     handle.onkeydown = e => {
       const delta = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
       if (!delta) return;
@@ -444,7 +490,8 @@ function setupLayoutEditor() {
     document.querySelector("#settingsModal .app-dialog-close")?.click();
     draft = saved ? structuredClone(saved) : measure(true);
     reset = false;
-    presets.value = "";
+    presetName.value = "";
+    renderPresets();
     dialog.showModal();
     select(selected);
   };
@@ -452,16 +499,45 @@ function setupLayoutEditor() {
   if (recovery) recovery.onclick = openEditor;
   document.addEventListener("keydown",e=>{ if (e.ctrlKey && e.shiftKey && e.code==="KeyL" && !e.repeat) { e.preventDefault(); openEditor(); } });
   pick.onchange = () => { select(pick.value); if (!draft[selected].hidden) handles[selected].focus(); };
-  visibility.onclick = () => { draft[selected].hidden = !draft[selected].hidden; presets.value=""; reset=false; paint(); };
-  presets.onchange = () => { if (!presets.value) return; const name=presets.value; draft=presetLayout(name); reset=name==="default"; paint(); };
+  visibility.onclick = () => { draft[selected].hidden = !draft[selected].hidden; markEdited(); paint(); };
+  presets.onchange = () => {
+    const value = presets.value;
+    presetDelete.disabled = !value.startsWith("custom:");
+    if (!value) return;
+    const custom = customPresets.find(p => "custom:"+p.id === value);
+    if (custom) { draft = normalizeLayout(custom.layout); presetName.value = custom.name; reset = false; }
+    else { draft=presetLayout(value); presetName.value=""; reset=value==="default"; }
+    status.textContent="";
+    paint();
+  };
+  dialog.querySelector("[data-preset-save]").onclick = () => {
+    const name = presetName.value.trim();
+    if (!name) { status.textContent="Enter a preset name."; presetName.focus(); return; }
+    const existing = customPresets.find(p => p.name.toLowerCase()===name.toLowerCase());
+    if (existing && !window.confirm('Replace the saved preset "'+existing.name+'"?')) return;
+    const id = existing?.id || (globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)+"-"+Math.random().toString(36).slice(2));
+    const entry = {id,name,layout:structuredClone(draft)};
+    const next = existing ? customPresets.map(p=>p.id===id?entry:p) : [...customPresets,entry];
+    if (persistPresets(next,"custom:"+id)) { presetName.value=name; status.textContent="Preset saved."; }
+  };
+  presetDelete.onclick = () => {
+    const p = customPresets.find(p=>"custom:"+p.id===presets.value);
+    if (!p || !window.confirm('Delete the saved preset "'+p.name+'"?')) return;
+    if (persistPresets(customPresets.filter(item=>item.id!==p.id),"")) { presetName.value=""; status.textContent="Preset deleted. Current layout kept."; }
+  };
+  dialog.querySelector("[data-recover-piece]").onclick = () => {
+    const r=draft[selected];
+    draft[selected]=fit({...r,x:(1-r.w)/2,y:(1-r.h)/2,hidden:false});
+    markEdited(); paint();
+  };
   dialog.querySelector("[data-front]").onclick = () => {
     const previous=draft[selected].z;
     for (const [id] of parts) if (draft[id].z>previous) draft[id].z--;
     draft[selected].z=parts.length-1;
-    presets.value=""; reset=false; paint();
+    markEdited(); paint();
   };
   dialog.querySelector("[data-toolbar]").onclick = () => toolbar.classList.toggle("at-top");
-  dialog.querySelector("[data-reset]").onclick = () => { draft=measure(false); presets.value="default"; reset=true; paint(); };
+  dialog.querySelector("[data-reset]").onclick = () => { draft=measure(false); renderPresets("default"); presetName.value=""; reset=true; paint(); };
   dialog.querySelector("[data-cancel]").onclick = () => dialog.close();
   dialog.querySelector("[data-save]").onclick = () => {
     try {
@@ -470,10 +546,11 @@ function setupLayoutEditor() {
     } catch { dialog.querySelector("output").textContent="Couldn’t save on this device."; return; }
     restore(); dialog.close();
   };
-  dialog.onclose = () => { drag=null; draft=null; dialog.querySelector("output").textContent=""; paint(); };
+  dialog.onclose = () => { drag=null; draft=null; delete dialog.dataset.dragging; status.textContent=""; paint(); };
   // The same normalized layout survives zoom and breakpoint changes.
   window.addEventListener("resize",paint);
   compact.addEventListener("change",paint);
+  loadCustomPresets();
   restore();
   paint();
 }
