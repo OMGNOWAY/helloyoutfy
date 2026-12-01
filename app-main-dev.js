@@ -8137,7 +8137,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
           :host([data-yl-fullscreen]) .lyrics-container:not(.is-unsynced)::before {
             content: '';
             display: block;
-            height: var(--full-lyrics-edge-space, 50dvh);
+            height: var(--full-lyrics-start-space, var(--full-lyrics-edge-space, 50dvh));
             flex: none;
           }
           :host([data-yl-fullscreen]) .lyrics-line { letter-spacing: -.034em; }
@@ -8524,9 +8524,10 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             !Utils.lyricsBoundsNeedScroll(view, bounds, margin)) return container.scrollTop;
 
         const height = container.clientHeight || view.height;
+        const embedded = this.amEl?.parentElement?.id === 'playerEmbedLyricsContent';
         let centered = Number.isFinite(line.offsetTop) && line.offsetHeight > 0
-            ? line.offsetTop + (line.offsetHeight - height) / 2
-            : Utils.centeredLyricsTop(container, line);
+            ? line.offsetTop + line.offsetHeight / 2 - height * (embedded ? .36 : .5)
+            : Utils.centeredLyricsTop(container, line) + (embedded ? height * .14 : 0);
         if (bounds.height <= view.height - margin * 2) {
             const min = container.scrollTop + bounds.bottom - view.bottom + margin;
             const max = container.scrollTop + bounds.top - view.top - margin;
@@ -9016,7 +9017,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const style = this.amEl.style;
         this.amEl.toggleAttribute('data-yl-fullscreen', fullScreen);
         const ink = fullScreen ? 'var(--full-lyrics-ink, #fff)' : 'var(--text-primary, #ffffff)';
-        const muted = fullScreen ? 'color-mix(in srgb, var(--full-lyrics-ink, #fff) 40%, transparent)' : 'var(--text-secondary, #a0a0a0)';
+        const muted = fullScreen ? (embedded ? 'color-mix(in srgb, var(--full-lyrics-ink, #fff) 68%, transparent)' : 'color-mix(in srgb, var(--full-lyrics-ink, #fff) 40%, transparent)') : 'var(--text-secondary, #a0a0a0)';
         this.amEl.fontFamily = fullScreen ? 'inherit' :
             getComputedStyle(host).fontFamily || getComputedStyle(document.body).fontFamily || 'inherit';
         // Keep the word-wipe contrast explicit: pending words use muted text,
@@ -11404,18 +11405,27 @@ const PlayerEmbed = (function () {
       frame = requestAnimationFrame(() => {
         const w = embedLyrics.clientWidth, h = embedLyrics.clientHeight;
         if (!w || !h) return;
-        const large = previous ? w >= 340 && h >= 270 : w >= 360 && h >= 300;
-        const size = w + 'x' + h;
+        // Normalize against a reference viewport. Browser zoom changes all CSS
+        // pixel dimensions together, whereas dragging changes the panel's share.
+        const viewW = document.documentElement.clientWidth || innerWidth;
+        const viewH = document.documentElement.clientHeight || innerHeight;
+        const scale = Math.max(.1, Math.min(viewW / 1366, viewH / 768));
+        const custom = document.getElementById('app')?.hasAttribute('data-free-layout');
+        const panel = embedEl.getBoundingClientRect();
+        const refW = panel.width / scale, refH = panel.height / scale;
+        const large = !!custom && (previous ? refW >= 340 && refH >= 270 : refW >= 360 && refH >= 300);
+        const size = w + 'x' + h + ':' + scale;
         if (large === previous && (!large || size === previousSize)) return;
         const changed = large !== previous;
         previous = large; previousSize = size;
         embedLyrics.toggleAttribute('data-dev-big-lyrics', large);
         if (large) {
-          embedLyrics.style.setProperty('--full-lyrics-size', Math.max(26, Math.min(48, w * .072, h * .14)) + 'px');
-          embedLyrics.style.setProperty('--full-lyrics-edge-space', Math.round(h * .45) + 'px');
-          embedLyrics.style.setProperty('--full-lyrics-unit', Math.max(.7, Math.min(1.2, h / 450)) + 'px');
+          embedLyrics.style.setProperty('--full-lyrics-size', Math.max(22 * scale, Math.min(40 * scale, w * .068, h * .105)) + 'px');
+          embedLyrics.style.setProperty('--full-lyrics-start-space', Math.min(h * .08, 24 * scale) + 'px');
+          embedLyrics.style.setProperty('--full-lyrics-edge-space', Math.round(h * .64) + 'px');
+          embedLyrics.style.setProperty('--full-lyrics-unit', Math.max(.5, Math.min(2, scale)) + 'px');
         } else {
-          for (const prop of ['--full-lyrics-size','--full-lyrics-edge-space','--full-lyrics-unit']) embedLyrics.style.removeProperty(prop);
+          for (const prop of ['--full-lyrics-size','--full-lyrics-start-space','--full-lyrics-edge-space','--full-lyrics-unit']) embedLyrics.style.removeProperty(prop);
         }
         const manager = lyricsManager;
         if (manager?.amEl?.parentElement === embedLyrics) {
@@ -11429,6 +11439,8 @@ const PlayerEmbed = (function () {
       });
     };
     new ResizeObserver(resizeLyrics).observe(embedLyrics);
+    window.addEventListener('resize', resizeLyrics);
+    new MutationObserver(resizeLyrics).observe(document.getElementById('app'), {attributes:true, attributeFilter:['data-free-layout']});
   }
 
   // --- Live lyrics mirroring -------------------------------------------
