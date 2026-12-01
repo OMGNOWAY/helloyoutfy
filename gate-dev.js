@@ -224,7 +224,10 @@ function setupLayoutEditor() {
   const dialog = document.querySelector("#devLayoutCanvas");
   const launch = document.querySelector("#devLayoutEditor");
   if (!launch || !dialog || launch.dataset.ready) return;
-  const pick = dialog.querySelector("select");
+  const pick = dialog.querySelector("[data-element]");
+  const presets = dialog.querySelector("[data-preset]");
+  const visibility = dialog.querySelector("[data-visibility]");
+  const recovery = document.querySelector("#devLayoutRecovery");
   const toolbar = dialog.querySelector(".dev-panel-tools");
   const compact = matchMedia("(max-width: 860px)");
   const parts = [
@@ -246,25 +249,32 @@ function setupLayoutEditor() {
   const key = version => "youtify.dev." + version + "." + (compact.matches ? "compact" : "wide");
   const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   let saved, draft, drag, selected = "art", reset = false;
+  const storageKey = "youtify.dev.pieces.v2";
+  const viewport = () => ({w: document.documentElement.clientWidth || innerWidth, h: document.documentElement.clientHeight || innerHeight});
+  const clearHidden = () => {
+    for (const node of [...Object.values(nodes),chat,track].filter(Boolean)) node.removeAttribute("data-dev-removed");
+    if (recovery) recovery.hidden = true;
+  };
   function fit(rect) {
     const w = clamp(rect.w, 0.02, 1), h = clamp(rect.h, 0.02, 1);
-    return {x:clamp(rect.x,0,1-w), y:clamp(rect.y,0,1-h), w, h, z:clamp(Math.round(rect.z || 0),0,7)};
+    return {x:clamp(rect.x,0,1-w), y:clamp(rect.y,0,1-h), w, h, z:clamp(Math.round(rect.z || 0),0,7), hidden:rect.hidden === true};
   }
   function restore() {
-    const data = read(key("pieces.v1"));
+    const data = read(storageKey) ?? read(key("pieces.v1")) ?? read("youtify.dev.pieces.v1." + (compact.matches ? "wide" : "compact"));
     saved = null;
     if (parts.every(([id]) => ["x","y","w","h","z"].every(prop => Number.isFinite(data?.[id]?.[prop]))))
       saved = Object.fromEntries(parts.map(([id]) => [id,fit(data[id])]));
   }
   function place(node, rect) {
-    node.style.setProperty("--piece-x", rect.x * innerWidth + "px");
-    node.style.setProperty("--piece-y", rect.y * innerHeight + "px");
-    node.style.setProperty("--piece-w", rect.w * innerWidth + "px");
-    node.style.setProperty("--piece-h", rect.h * innerHeight + "px");
+    node.style.setProperty("--piece-x", rect.x * 100 + "vw");
+    node.style.setProperty("--piece-y", rect.y * 100 + "dvh");
+    node.style.setProperty("--piece-w", rect.w * 100 + "vw");
+    node.style.setProperty("--piece-h", rect.h * 100 + "dvh");
     node.style.setProperty("--piece-z", rect.z);
   }
   function nativeLayout(useLegacy) {
     app.removeAttribute("data-free-layout");
+    clearHidden();
     // Restore existing two-pane preferences until a new layout is saved.
     const old = useLegacy && read(key("panels.v1"));
     const valid = old && ["left","right","top","bottom"].includes(old.side) && Number.isFinite(old.size);
@@ -288,6 +298,7 @@ function setupLayoutEditor() {
   function measure(useLegacy) {
     nativeLayout(useLegacy);
     const result = {};
+    const v = viewport();
     for (const [id] of parts) {
       let node = nodes[id];
       if (id === "content" && chat && !chat.hidden && chat.getClientRects().length) node = chat;
@@ -300,23 +311,65 @@ function setupLayoutEditor() {
         x = parent.x + (parent.width-w)/2; y = parent.y;
       }
       if (!w || !h) { x=innerWidth*.04; y=innerHeight*.42; w=innerWidth*.46; h=innerHeight*.18; }
-      result[id] = fit({x:x/innerWidth,y:y/innerHeight,w:w/innerWidth,h:h/innerHeight,z:parts.findIndex(p=>p[0]===id)});
+      result[id] = fit({x:x/v.w,y:y/v.h,w:w/v.w,h:h/v.h,z:parts.findIndex(p=>p[0]===id)});
     }
     return result;
+  }
+  function presetLayout(name) {
+    if (name === "default") return measure(false);
+    const v = viewport();
+    const narrow = v.w / v.h < 1;
+    const box = (x,y,w,h,hidden=false) => ({x,y,w,h,hidden});
+    const art = (x,y,w,h) => {
+      const side = Math.min(w*v.w,h*v.h);
+      return box(x+(w-side/v.w)/2,y+(h-side/v.h)/2,side/v.w,side/v.h);
+    };
+    let r;
+    if (narrow) {
+      r = {nav:box(.03,.91,.94,.08),content:box(.03,.43,.94,.46),art:art(.03,.03,.43,.28),
+        info:box(.49,.05,.48,.13),controls:box(.49,.19,.48,.15),tools:box(.03,.35,.94,.07),mini:box(.03,.43,.94,.46,true)};
+      if (name === "lyrics") { r.content.hidden=true; r.mini.hidden=false; }
+      if (name === "minimal") { r.content.hidden=true; r.mini.hidden=true; }
+      if (name === "library") { r.art.hidden=true; r.info=box(.03,.03,.94,.09); r.controls=box(.03,.13,.94,.12); r.tools=box(.03,.26,.94,.08); r.content=box(.03,.35,.94,.54); }
+      if (name === "right") { r.art.x=1-r.art.x-r.art.w; r.info.x=.03; r.controls.x=.03; }
+    } else if (name === "lyrics") {
+      r={nav:box(.24,.90,.52,.08),art:art(.04,.04,.28,.36),info:box(.04,.42,.28,.09),controls:box(.04,.53,.28,.13),
+         tools:box(.04,.68,.28,.08),mini:box(.36,.04,.60,.83),content:box(.36,.04,.60,.83,true)};
+    } else if (name === "minimal") {
+      r={nav:box(.24,.90,.52,.08),art:art(.25,.04,.50,.47),info:box(.27,.53,.46,.09),controls:box(.27,.64,.46,.12),
+         tools:box(.27,.78,.46,.08),mini:box(.70,.05,.27,.50,true),content:box(.04,.05,.20,.78,true)};
+    } else if (name === "library") {
+      r={nav:box(.24,.90,.52,.08),art:art(.04,.76,.12,.11),info:box(.17,.76,.23,.11),controls:box(.42,.76,.30,.11),
+         tools:box(.74,.76,.22,.11),mini:box(.04,.04,.32,.70,true),content:box(.04,.03,.92,.70)};
+    } else {
+      r={nav:box(.24,.90,.52,.08),art:art(.035,.035,.31,.36),info:box(.035,.41,.31,.08),controls:box(.035,.50,.31,.12),
+         tools:box(.035,.63,.31,.075),mini:box(.035,.72,.31,.16),content:box(.38,.035,.585,.845)};
+      if (name === "right") for (const id of Object.keys(r)) if(id!=="nav") r[id].x=1-r[id].x-r[id].w;
+    }
+    return Object.fromEntries(parts.map(([id],z)=>[id,fit({...r[id],z})]));
   }
   function paint() {
     const layout = dialog.open ? draft : saved;
     if (!layout) { nativeLayout(true); return; }
+    if (recovery) recovery.hidden = !layout.nav.hidden;
     app.removeAttribute("data-dev-panels");
     app.setAttribute("data-free-layout","");
     for (const [id] of parts) {
-      place(nodes[id],layout[id]);
-      if (id==="art") place(track,layout.art);
-      if (id==="content" && chat) place(chat,layout.content);
+      const rect = layout[id];
+      place(nodes[id],rect);
+      nodes[id].toggleAttribute("data-dev-removed",rect.hidden);
+      if (id==="art") { place(track,rect); track.toggleAttribute("data-dev-removed",rect.hidden); }
+      if (id==="content" && chat) { place(chat,rect); chat.toggleAttribute("data-dev-removed",rect.hidden); }
       if (dialog.open) {
         place(handles[id],layout[id]);
+        handles[id].hidden = rect.hidden;
+        pick.querySelector(`option[value="${id}"]`).textContent = parts.find(p=>p[0]===id)[1] + (rect.hidden ? " (removed)" : "");
         handles[id].classList.toggle("selected",id===selected);
       }
+    }
+    if (dialog.open) {
+      visibility.textContent = layout[selected].hidden ? "Add element" : "Remove element";
+      dialog.querySelector("[data-front]").disabled = layout[selected].hidden;
     }
   }
   function select(id) {
@@ -325,13 +378,15 @@ function setupLayoutEditor() {
   }
   function change(id, base, dx, dy, resize) {
     const r = {...base};
+    const v = viewport();
     if (resize) {
-      r.w = clamp(base.w+dx/innerWidth,Math.min(56/innerWidth,1-r.x),1-r.x);
-      r.h = clamp(base.h+dy/innerHeight,Math.min(30/innerHeight,1-r.y),1-r.y);
+      r.w = clamp(base.w+dx/v.w,Math.min(56/v.w,1-r.x),1-r.x);
+      r.h = clamp(base.h+dy/v.h,Math.min(30/v.h,1-r.y),1-r.y);
     } else {
-      r.x += dx/innerWidth; r.y += dy/innerHeight;
+      r.x += dx/v.w; r.y += dy/v.h;
     }
     draft[id] = fit(r);
+    presets.value = "";
     reset = false;
     paint();
   }
@@ -381,33 +436,41 @@ function setupLayoutEditor() {
     };
   }
   if (chat) chat.dataset.layoutPiece="content";
-  launch.onclick = () => {
-    document.querySelector("#settingsModal .app-dialog-close").click();
+  const openEditor = () => {
+    if (dialog.open) return;
+    document.querySelector("#settingsModal .app-dialog-close")?.click();
     draft = saved ? structuredClone(saved) : measure(true);
     reset = false;
+    presets.value = "";
     dialog.showModal();
     select(selected);
   };
-  pick.onchange = () => { select(pick.value); handles[selected].focus(); };
+  launch.onclick = openEditor;
+  if (recovery) recovery.onclick = openEditor;
+  document.addEventListener("keydown",e=>{ if (e.ctrlKey && e.shiftKey && e.code==="KeyL" && !e.repeat) { e.preventDefault(); openEditor(); } });
+  pick.onchange = () => { select(pick.value); if (!draft[selected].hidden) handles[selected].focus(); };
+  visibility.onclick = () => { draft[selected].hidden = !draft[selected].hidden; presets.value=""; reset=false; paint(); };
+  presets.onchange = () => { if (!presets.value) return; const name=presets.value; draft=presetLayout(name); reset=name==="default"; paint(); };
   dialog.querySelector("[data-front]").onclick = () => {
     const previous=draft[selected].z;
     for (const [id] of parts) if (draft[id].z>previous) draft[id].z--;
     draft[selected].z=parts.length-1;
-    reset=false; paint();
+    presets.value=""; reset=false; paint();
   };
   dialog.querySelector("[data-toolbar]").onclick = () => toolbar.classList.toggle("at-top");
-  dialog.querySelector("[data-reset]").onclick = () => { draft=measure(false); reset=true; paint(); };
+  dialog.querySelector("[data-reset]").onclick = () => { draft=measure(false); presets.value="default"; reset=true; paint(); };
   dialog.querySelector("[data-cancel]").onclick = () => dialog.close();
   dialog.querySelector("[data-save]").onclick = () => {
     try {
-      if (reset) { localStorage.removeItem(key("panels.v1")); localStorage.removeItem(key("pieces.v1")); }
-      else localStorage.setItem(key("pieces.v1"),JSON.stringify(draft));
+      if (reset) { for (const mode of ["wide","compact"]) { localStorage.removeItem("youtify.dev.panels.v1."+mode); localStorage.removeItem("youtify.dev.pieces.v1."+mode); } localStorage.removeItem(storageKey); }
+      else localStorage.setItem(storageKey,JSON.stringify(draft));
     } catch { dialog.querySelector("output").textContent="Couldn’t save on this device."; return; }
     restore(); dialog.close();
   };
   dialog.onclose = () => { drag=null; draft=null; dialog.querySelector("output").textContent=""; paint(); };
+  // The same normalized layout survives zoom and breakpoint changes.
   window.addEventListener("resize",paint);
-  compact.addEventListener("change",() => { if (dialog.open) dialog.close(); restore(); paint(); });
+  compact.addEventListener("change",paint);
   restore();
   paint();
 }
