@@ -3074,7 +3074,7 @@ isPlaying2 = false;
     }
     if (current) current.textContent = Utils.formatTime(currentSeconds);
     if (duration) duration.textContent = Utils.formatTime(audio.duration);
-    if (lyricsManager?.isOpen) lyricsManager.handleTimeUpdate(false);
+    if (lyricsManager?.isOpen && !lyricsManager.amEl?.hasAttribute('data-yl-mini-big')) lyricsManager.handleTimeUpdate(false);
   }
 
   static highlightCurrentTrack() {
@@ -7205,10 +7205,7 @@ class UnifiedLyricsManager {
                 this.updateAmJump();
                 if (this.amEl?.parentElement?.id === 'fullLyricsContent') FullLyricsPlayer.syncEndingInfo();
             }
-            if (!FullLyricsPlayer.isOpen()) {
-                if (this.amEl?.hasAttribute('data-yl-mini-big') && audio.paused) this.handleTimeUpdate(false);
-                FullLyricsPlayer.updatePastLyrics();
-            }
+            if (!FullLyricsPlayer.isOpen()) FullLyricsPlayer.updatePastLyrics();
         }, 400);
         // the sync loop idles while paused, so seeks (and the first frame after one) need their own nudge
         [audio, audio2].forEach(player => {
@@ -8579,7 +8576,13 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         }
         const full = this.isBigAmHost(el.parentElement);
         if (el.hasAttribute('data-yl-mini-big')) {
-            this.scrollMiniAmLine(container, line, true, force);
+            // The native scroll pipeline is the only owner of the viewport.
+            // Resume is explicit; automatic follow must not interrupt browsing.
+            if (Number(el.parentElement.dataset.followAfter || 0)>Date.now() || el.isUserScrolling) return;
+            const top=this.getFullscreenAmScrollTop(container,line);
+            if (Math.abs(container.scrollTop-top)>1 && (force || !el.lineSprings?.size)) {
+                el.animateScrollYouLy(-top,force,undefined,line);
+            }
             return;
         }
         if (full && el._youtifyFullscreenScroll) {
@@ -8602,7 +8605,8 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     // Partial visibility isn't enough: keep the whole current line readable.
     updateAmJump() {
         const el = this.amEl, jump = this.amJump;
-        if (!el || !el.isConnected || this._miniLite?.el === el) return;
+        if (!el || !el.isConnected) return;
+        if (el.hasAttribute('data-yl-mini-big')) return; // native follow already owns scrolling
         const full = el.parentElement?.id === 'fullLyricsContent' ? el.parentElement : null;
         if (full?.hidden) return;
         const container = el.shadowRoot?.querySelector('.lyrics-container');
@@ -8968,119 +8972,6 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         }).filter(Boolean).sort((a, b) => a.startMs - b.startMs).map((line, index) => ({ ...line, index }));
     }
 
-    // Keep the shared am-lyrics instance for data/providers; render the mini
-    // view with simple DOM rows instead of running its animation engine.
-    clearMiniLite() {
-        const state=this._miniLite;
-        if (!state) return;
-        state.list.remove();
-        state.host.removeAttribute('data-dev-lite-active');
-        state.el.autoScroll=true;
-        state.el.interpolate=true;
-        this._miniLite=null;
-        this._lastAmT=null;
-        LyricsBackdrop.sync();
-    }
-    syncMiniLite(ms, force=false) {
-        const el=this.amEl, host=el?.parentElement;
-        if (host?.id!=='playerEmbedLyricsContent' || !host.hasAttribute('data-dev-big-lyrics')) {
-            this.clearMiniLite(); return false;
-        }
-        const source=el.lyrics;
-        if (el.isLoading || !Array.isArray(source) || !source.length) {
-            this.clearMiniLite(); return false;
-        }
-        const synced=!el.cachedIsUnsynced;
-        let state=this._miniLite;
-        if (state?.el!==el || state.source!==source || state.synced!==synced || !state.list.isConnected) {
-            const previous=state?.el===el?state.list.scrollTop:0;
-            this.clearMiniLite();
-            const list=document.createElement('div');
-            list.className='dev-lite-lyrics'; list.tabIndex=0;
-            list.setAttribute('aria-label','Lyrics');
-            const rows=[];
-            for (const line of source) {
-                if (!line || line.background) continue;
-                const parts=Array.isArray(line.text)?line.text:[];
-                const text=parts.length?parts.map(p=>p?.text||'').join(''):String(line.text||'');
-                if (!text.trim()) continue;
-                const node=document.createElement('div'); node.className='dev-lite-line';
-                if (synced) {node.tabIndex=0;node.setAttribute('role','button');node.title='Seek to lyric';}
-                const timed=synced && parts.length>1 && (line.isWordSynced===true ||
-                    (line.isWordSynced!==false && !parts.every(p=>p?.lineSynced) && parts.some(p=>Number(p?.timestamp)>0)));
-                const words=[];
-                if (timed) {
-                    node.classList.add('dev-lite-word-line');
-                    for (const part of parts) {
-                        const word=document.createElement('span');
-                        word.className='dev-lite-word';word.textContent=String(part?.text||'');node.append(word);
-                        words.push({node:word,start:Number(part?.timestamp),end:Number(part?.endtime),fill:-1});
-                    }
-                } else node.textContent=text;
-                if (Array.isArray(line.backgroundText)) {
-                    const backing=line.backgroundText.map(p=>p?.text||'').join('').trim();
-                    if (backing) {const small=document.createElement('small');small.textContent=backing;node.append(small);}
-                }
-                const start=Number(line.timestamp);
-                node.dataset.liteIndex=String(rows.length);
-                rows.push({node,start:Number.isFinite(start)?start:0,words}); list.append(node);
-            }
-            if (!rows.length) return false;
-            if (synced) {
-                const seek=event=>{
-                    const node=event.target.closest('.dev-lite-line');
-                    if (!node || (event.type==='keydown' && !['Enter',' '].includes(event.key))) return;
-                    if (event.type==='keydown') event.preventDefault();
-                    const row=rows[Number(node.dataset.liteIndex)];if (!row) return;
-                    const seconds=Math.max(0,(row.start+(this.amOffsetMs||0))/1000);
-                    audio.currentTime=Number.isFinite(audio.duration)?Math.min(seconds,audio.duration):seconds;
-                };
-                list.addEventListener('click',seek);list.addEventListener('keydown',seek);
-            }
-            state=this._miniLite={el,host,source,synced,list,rows,active:-1,passed:0,lastAt:-Infinity,lastMs:NaN};
-            el.autoScroll=false;el.interpolate=false;
-            host.style.setProperty('--dev-mini-font-scale',this.amFontScale||1);
-            host.style.setProperty('--dev-mini-line-spacing',this.amSpacing||1);
-            host.toggleAttribute('data-dev-focus',!!this.amFocus);
-            host.setAttribute('data-dev-lite-active','');host.append(list);list.scrollTop=previous;
-            LyricsBackdrop.sync();
-            this._amJumpToken=(this._amJumpToken||0)+1;
-        }
-        if (!synced) return true;
-        const now=performance.now();
-        if (!force && now-state.lastAt<50) return true;
-        state.lastAt=now;
-        if (!force && ms===state.lastMs) return true;
-        state.lastMs=ms;
-        const {rows}=state;
-        let active=-1,best=-Infinity;
-        for(let i=0;i<rows.length;i++) if(rows[i].start<=ms&&rows[i].start>=best){best=rows[i].start;active=i;}
-        if(active!==state.active){
-            const old=rows[state.active];old?.node.classList.remove('active');
-            if(old) for(const word of old.words){word.node.style.removeProperty('--dev-word-fill');word.fill=-1;}
-            state.active=active;rows[active]?.node.classList.add('active');
-            if(active>=0)this.followMiniLite(false);
-        }
-        const past=Math.max(0,active);
-        while(state.passed<past)rows[state.passed++].node.classList.add('passed');
-        while(state.passed>past)rows[--state.passed].node.classList.remove('passed');
-        for(const word of rows[active]?.words||[]){
-            const duration=word.end-word.start;
-            const fill=!Number.isFinite(word.start)?0:Math.round(100*(duration>0?Math.max(0,Math.min(1,(ms-word.start)/duration)):Number(ms>=word.start)));
-            if(fill!==word.fill){word.fill=fill;word.node.style.setProperty('--dev-word-fill',fill+'%');}
-        }
-        return true;
-    }
-    followMiniLite(explicit=false){
-        const state=this._miniLite;
-        if(!state||(!explicit&&Number(state.host.dataset.followAfter||0)>Date.now()))return;
-        const {list,rows,active}=state,node=rows[active]?.node;
-        if(!node||!list.clientHeight)return;
-        const top=node.offsetTop,bottom=top+node.offsetHeight,visibleTop=list.scrollTop,h=list.clientHeight;
-        if(!explicit&&top>=visibleTop+h*.12&&bottom<=visibleTop+h*.80)return;
-        const target=Math.max(0,Math.min(list.scrollHeight-h,top-h*.30));
-        if(Math.abs(target-visibleTop)>2)list.scrollTo({top:target,behavior:'smooth'});
-    }
     getAmHost() {
         const vis = el => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
         const full = document.getElementById('fullLyricsContent');
@@ -9097,7 +8988,6 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         if (!this.amActive || !this.amEl) return;
         const host = this.getAmHost();
         if (!host || this.amEl.parentElement === host) return;
-        this.clearMiniLite();
         this.styleAmForHost(host);
         host.textContent = '';
         const el = this.amEl;
@@ -9116,7 +9006,6 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     async jumpAmToCurrentLine(force = false, layoutChanged = false) {
         const el = this.amEl;
         if (!el || el.cachedIsUnsynced) return;
-        if (this._miniLite?.el === el) { if (force) this.followMiniLite(true); return; }
         const token = this._amJumpToken = (this._amJumpToken || 0) + 1;
         const trackKey = this.amTrackKey;
         const stale = () => token !== this._amJumpToken || trackKey !== this.amTrackKey || !this.amActive || this.amEl !== el || !el.isConnected;
@@ -9167,7 +9056,9 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const style = this.amEl.style;
         this.amEl.toggleAttribute('data-yl-fullscreen', fullScreen);
         this.amEl.toggleAttribute('data-yl-mini-big', fullScreen && embedded);
+        this.amEl.autoScroll = !(fullScreen && embedded && Number(host.dataset.followAfter || 0)>Date.now());
         this._miniAmScroll = null;
+        this._miniNativeTarget = null;
         const ink = fullScreen ? 'var(--full-lyrics-ink, #fff)' : 'var(--text-primary, #ffffff)';
         const muted = fullScreen ? (embedded ? 'color-mix(in srgb, var(--full-lyrics-ink, #fff) 68%, transparent)' : 'color-mix(in srgb, var(--full-lyrics-ink, #fff) 40%, transparent)') : 'var(--text-secondary, #a0a0a0)';
         this.amEl.fontFamily = fullScreen ? 'inherit' :
@@ -9208,10 +9099,25 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
                 el.pendingLayoutOffsets?.clear();
                 return;
             }
-            // Mini mode uses the lightweight viewport scroll, deduplicated by line.
+            // The previous override returned before the native engine could
+            // consume pendingLayoutOffsets. That leaves layout work queued
+            // indefinitely and repeatedly invokes the scroll path.
             if (el.hasAttribute('data-yl-mini-big')) {
-                if (line && !el.footerElement?.classList.contains('active')) this.scrollMiniAmLine(container, line);
-                return;
+                const browsing = Number(el.parentElement.dataset.followAfter || 0) > Date.now() || el.isUserScrolling;
+                const pending = el.pendingLayoutOffsets?.size || 0;
+                const validLine = line && !line.classList.contains('lyrics-footer') && !el.footerElement?.classList.contains('active');
+                if (browsing || !validLine) {
+                    el.pendingLayoutOffsets?.clear();
+                    return;
+                }
+                const top = this.getFullscreenAmScrollTop(container, line);
+                const last = this._miniNativeTarget;
+                if (!pending && last?.el === el && last.line === line && Math.abs(last.top-top)<1 &&
+                    (el.lineSprings?.size || Math.abs(container.scrollTop-top)<1)) return;
+                this._miniNativeTarget = {el,line,top};
+                // Let the original renderer consume its offsets and run its
+                // native staggered line animations. No competing smooth scroll.
+                return animate(-top, force, duration, line);
             }
             const follow = line && !el.isUserScrolling && !line.classList.contains('lyrics-footer') &&
                 !el.footerElement?.classList.contains('active');
@@ -9220,7 +9126,6 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         };
     }
     exitAm() {
-        this.clearMiniLite();
         const el = this.amEl;
         el?.fetchAbortController?.abort();
         // Dispose between songs instead of reconnecting a renderer whose
@@ -9231,6 +9136,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         this.amWordTimingStates = new WeakMap();
         this.amWordTimingScope = null;
         this._miniAmScroll = null;
+        this._miniNativeTarget = null;
         this._miniClock = null;
         this._miniWordClock = null;
         clearTimeout(this.amBarTimer);
@@ -9335,8 +9241,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
                 if (last?.el === el && now - last.at < 30) return;
                 this._miniClock = {el,at:now};
             }
-            const lightweight = mini && this.syncMiniLite(t, force);
-            if (!lightweight && t !== this._lastAmT) {
+            if (t !== this._lastAmT) {
                 const wasOnFullscreenFooter = el.parentElement?.id === 'fullLyricsContent' &&
                     el.footerElement?.classList.contains('active');
                 this._lastAmT = t;
@@ -9344,7 +9249,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
                 // The renderer checks its footer before clearing it on a backwards seek.
                 if (wasOnFullscreenFooter && !el.footerElement?.classList.contains('active')) this.jumpAmToCurrentLine();
             }
-            if (!lightweight) this.syncAmWordTiming(t, force);
+            this.syncAmWordTiming(t, force);
         }
         if (this.amLoop && this.currentSource === 'amlyrics' && !audio.paused) {
             const lms = seconds * 1000 - off;
@@ -10180,8 +10085,6 @@ function createLyricsBackground(canvas, isMotionEnabled) {
   let sizeDirty = true;
   let lastPaint = null;
   let performanceMode = document.body.classList.contains('performance-mode');
-  const miniVisible = () => !!document.getElementById('playerEmbedLyricsContent')?.hasAttribute('data-dev-lite-active') && !document.body.classList.contains('full-lyrics-open');
-  let miniMode = miniVisible();
   let motionEnabled = isMotionEnabled();
   let phase = 0, level = .35, playingAmount = 0, analysisAmount = 0;
 
@@ -10233,7 +10136,7 @@ function createLyricsBackground(canvas, isMotionEnabled) {
     const animate = shouldAnimate();
     if (!image && !hasImage) return;
     // Allow for fractional display refresh intervals when capping background draws.
-    const frameRate = performanceMode || miniMode ? 15 : 30;
+    const frameRate = performanceMode ? 15 : 30;
     if (animate && !needsPaint && lastPaint !== null && now - lastPaint < 1000 / frameRate - .75) {
       schedule();
       return;
@@ -10244,8 +10147,8 @@ function createLyricsBackground(canvas, isMotionEnabled) {
         const width = canvas.clientWidth, height = canvas.clientHeight;
         if (!width || !height) return;
         // The soft color field stays readable at a lower render resolution.
-        const maxWidth = performanceMode ? 320 : miniMode ? 640 : 1280;
-        const maxHeight = performanceMode ? 200 : miniMode ? 400 : 800;
+        const maxWidth = performanceMode ? 320 : 1280;
+        const maxHeight = performanceMode ? 200 : 800;
         const scale = Math.min(window.devicePixelRatio || 1, maxWidth / width, maxHeight / height);
         const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
         if (canvas.width !== w || canvas.height !== h) {
@@ -10266,8 +10169,7 @@ function createLyricsBackground(canvas, isMotionEnabled) {
       const dt = lastPaint === null ? 0 : Math.min(.1, (now - lastPaint) / 1000);
       const approach = (from, to, seconds) => from + (to - from) * -Math.expm1(-dt / seconds);
       if (animate) {
-        const loudness = performanceMode || miniMode ? null : sampleAudio();
-        if (miniMode && tap) detachAudio();
+        const loudness = performanceMode ? null : sampleAudio();
         const target = loudness ?? .35;
         level = approach(level, target, target > level ? 1.1 : 2.8);
         playingAmount = approach(playingAmount, audio.paused ? 0 : 1, .6);
@@ -10354,11 +10256,9 @@ function createLyricsBackground(canvas, isMotionEnabled) {
   function sync() {
     const nextMode = document.body.classList.contains('performance-mode');
     const nextMotion = isMotionEnabled();
-    const nextMini = miniVisible();
-    if (nextMode !== performanceMode || nextMotion !== motionEnabled || nextMini !== miniMode) {
-      sizeDirty = sizeDirty || nextMode !== performanceMode || nextMini !== miniMode;
+    if (nextMode !== performanceMode || nextMotion !== motionEnabled) {
+      sizeDirty = sizeDirty || nextMode !== performanceMode;
       performanceMode = nextMode;
-      miniMode = nextMini;
       motionEnabled = nextMotion;
       updateMotion();
     }
@@ -10691,7 +10591,7 @@ const FullLyricsPlayer = (() => {
   function updatePastLyrics() {
     const mini = $('playerEmbedLyricsContent');
     const pane = opened ? $('fullLyricsContent') : mini?.hasAttribute('data-dev-big-lyrics') && mini.getClientRects().length ? mini : null;
-    if (!pane || pane.hasAttribute('data-dev-lite-active')) { clearPastLyrics(); return false; }
+    if (!pane) { clearPastLyrics(); return false; }
     const am = pane.querySelector('am-lyrics');
     const root = am ? am.shadowRoot : pane;
     const track = queue[currentTrackIndex];
@@ -11591,9 +11491,10 @@ const PlayerEmbed = (function () {
     if (!embedLyrics) return;
     delete embedLyrics.dataset.followAfter;
     if (miniResume) miniResume.hidden = true;
-    if (lyricsManager?._miniLite?.host === embedLyrics) { lyricsManager.followMiniLite(true); return; }
     const el = lyricsManager?.amEl;
     if (el?.parentElement === embedLyrics) {
+      el.autoScroll = true;
+      lyricsManager._miniNativeTarget = null;
       clearTimeout(el.userScrollTimeoutId);
       if (typeof el.setUserScrolling === 'function') el.setUserScrolling(false);
       else { el.isUserScrolling = false; el.shadowRoot?.querySelector('.lyrics-container')?.classList.remove('user-scrolling'); }
@@ -11609,8 +11510,12 @@ const PlayerEmbed = (function () {
     const el = lyricsManager?.amEl;
     embedLyrics.dataset.followAfter = String(Number.MAX_SAFE_INTEGER);
     if (miniResume) miniResume.hidden = false;
-    if (lyricsManager?._miniLite?.host === embedLyrics) return;
     if (el?.parentElement === embedLyrics && !el.cachedIsUnsynced) {
+      el.cancelLineScrollAnimation?.();
+      el.pendingLayoutOffsets?.clear();
+      clearTimeout(el.userScrollTimeoutId);
+      el.userScrollTimeoutId = undefined;
+      el.autoScroll = false;
       if (typeof el.setUserScrolling === 'function') el.setUserScrolling(true);
       else el.isUserScrolling = true;
     }
@@ -11621,7 +11526,6 @@ const PlayerEmbed = (function () {
   embedLyrics?.addEventListener('wheel', event => {
     if (!embedLyrics.hasAttribute('data-dev-big-lyrics') || event.ctrlKey) return;
     pauseMiniFollow(event);
-    if (embedLyrics.hasAttribute('data-dev-lite-active')) return;
     const el = lyricsManager?.amEl;
     const container = el?.parentElement === embedLyrics && el.shadowRoot?.querySelector('.lyrics-container');
     if (!container || container.scrollHeight <= container.clientHeight) return;
@@ -11633,7 +11537,6 @@ const PlayerEmbed = (function () {
     container.scrollTop += event.deltaY * unit;
   }, {capture:true,passive:false});
   embedLyrics?.addEventListener('touchmove', pauseMiniFollow, {capture:true,passive:true});
-  embedLyrics?.addEventListener('pointerdown', event => { if (event.target.closest?.('.dev-lite-lyrics')) pauseMiniFollow(event); }, {passive:true});
   embedLyrics?.addEventListener('keydown', event => { if (['ArrowUp','ArrowDown','PageUp','PageDown','Home','End'].includes(event.key)) pauseMiniFollow(event); });
 
   function isEmbedActive() {
@@ -11665,7 +11568,8 @@ const PlayerEmbed = (function () {
         previous = large; previousSize = size;
         embedLyrics.toggleAttribute('data-dev-big-lyrics', large);
         if (miniSettings) miniSettings.hidden = !large;
-        if (!large && changed) { lyricsManager?.clearMiniLite(); resumeMiniLyrics(); }
+        if (!large && changed) resumeMiniLyrics();
+        stage?.toggleAttribute('data-dev-flat-lyrics', large && !stage.classList.contains('flipped'));
         if (large) {
           embedLyrics.style.setProperty('--full-lyrics-size', Math.max(22 * scale, Math.min(40 * scale, w * .068, h * .105)) + 'px');
           embedLyrics.style.setProperty('--full-lyrics-start-space', Math.min(h * .08, 24 * scale) + 'px');
@@ -11679,15 +11583,16 @@ const PlayerEmbed = (function () {
           manager.styleAmForHost(embedLyrics);
           if (changed) manager.applyAmFocus();
           manager.refreshAmBar();
-          manager.handleTimeUpdate(true);
-          if (!large && Number(embedLyrics.dataset.followAfter || 0) <= Date.now()) manager.jumpAmToCurrentLine(false, true);
+          if (changed && Number(embedLyrics.dataset.followAfter || 0) <= Date.now()) manager.jumpAmToCurrentLine(false, true);
         } else if (!manager?.amActive) {
           const active = embedLyrics.querySelector('.lyrics-line.active');
           if (active) embedLyrics.scrollTop = Utils.centeredLyricsTop(embedLyrics, active);
         }
       });
     };
-    new ResizeObserver(resizeLyrics).observe(embedLyrics);
+    // The outer card is the sizing authority. Observing the animated lyrics
+    // content itself can feed its own style updates back into the observer.
+    new ResizeObserver(resizeLyrics).observe(embedEl);
     window.addEventListener('resize', resizeLyrics);
     new MutationObserver(resizeLyrics).observe(document.getElementById('app'), {attributes:true, attributeFilter:['data-free-layout']});
   }
@@ -11742,6 +11647,7 @@ const PlayerEmbed = (function () {
     document.getElementById('uqBtn')?.classList.toggle('active', face === 'queue');
     stage.classList.toggle('flipped', face === 'eq');
     stage.classList.toggle('show-queue', face === 'queue');
+    stage.toggleAttribute('data-dev-flat-lyrics', face !== 'eq' && embedLyrics?.hasAttribute('data-dev-big-lyrics'));
     if (face === 'queue' && typeof uqRender === 'function') uqRender();
     if (face === 'lyrics' && lyricsManager?.amEl?.parentElement === embedLyrics) {
       lyricsManager._miniAmScroll = null;
