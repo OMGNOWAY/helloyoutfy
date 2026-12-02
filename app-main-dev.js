@@ -227,16 +227,16 @@ class Utils {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   }
 
-  static centeredLyricsTop(container, line) {
+  static centeredLyricsTop(container, line, topAligned = false) {
     const height = container.clientHeight || container.getBoundingClientRect().height;
     let center;
     if (line.offsetParent === container && line.offsetHeight > 0) {
       // Layout offsets stay accurate while the fullscreen overlay scales in.
-      center = line.offsetTop + (line.offsetHeight - height) / 2;
+      center = line.offsetTop + (topAligned ? -height * .10 : (line.offsetHeight - height) / 2);
     } else {
       const view = container.getBoundingClientRect();
       const rect = line.getBoundingClientRect();
-      center = container.scrollTop + rect.top - view.top + (rect.height - height) / 2;
+      center = container.scrollTop + rect.top - view.top + (topAligned ? -height * .10 : (rect.height - height) / 2);
     }
     const limit = Number.isFinite(container.scrollHeight) ? container.scrollHeight - height : Infinity;
     return Math.max(0, Math.min(center, limit));
@@ -8344,6 +8344,10 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             height: var(--full-lyrics-edge-space, 50dvh) !important;
             flex: none;
           }
+          /* Leave enough trailing scroll room to top-align even the final lyric. */
+          :host([data-yl-mini-big]:not([data-yk-mode])) .lyrics-container:not(.is-unsynced) .lyrics-footer {
+            height: 90% !important;
+          }
         `;
         root.appendChild(style);
     }
@@ -8727,10 +8731,14 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const embedded = this.amEl?.parentElement?.id === 'playerEmbedLyricsContent';
         const centeredKaraoke = embedded && this.karaokeEnabled &&
             this.amEl?.hasAttribute('data-yl-mini-big') && container.clientWidth >= 760;
+        const topAligned = embedded && this.amEl?.hasAttribute('data-yl-mini-big') && !this.karaokeEnabled;
         const anchor = embedded && !centeredKaraoke ? .36 : .5;
-        let centered = Number.isFinite(line.offsetTop) && line.offsetHeight > 0
-            ? line.offsetTop + line.offsetHeight / 2 - height * anchor
-            : Utils.centeredLyricsTop(container, line) + height * (.5 - anchor);
+        const lineTop = Number.isFinite(line.offsetTop) && line.offsetHeight > 0
+            ? line.offsetTop : container.scrollTop + line.getBoundingClientRect().top - view.top;
+        let centered = topAligned ? lineTop - height * .10 :
+            Number.isFinite(line.offsetTop) && line.offsetHeight > 0
+                ? line.offsetTop + line.offsetHeight / 2 - height * anchor
+                : Utils.centeredLyricsTop(container, line) + height * (.5 - anchor);
         if (bounds.height <= view.height - margin * 2) {
             const min = container.scrollTop + bounds.bottom - view.bottom + margin;
             const max = container.scrollTop + bounds.top - view.top - margin;
@@ -9308,6 +9316,13 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         try { localStorage.setItem('youtify.dev.karaoke', enabled ? '1' : '0'); } catch (e) {}
         if (enabled) this.handleTimeUpdate();
         else this.clearKaraoke();
+        const el = this.amEl;
+        if (el?.hasAttribute('data-yl-mini-big') && !el.isUserScrolling &&
+            Number(el.parentElement?.dataset.followAfter || 0) <= Date.now()) {
+            this._miniNativeTarget = null;
+            el.cancelLineScrollAnimation?.();
+            this.jumpAmToCurrentLine(false, true);
+        }
     }
 
     clearKaraoke() {
@@ -9498,7 +9513,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             line.classList.add('active');
             if (!container.getClientRects().length || Number(container.dataset.followAfter) > Date.now() || container.querySelector('.lyrics-find')?.value) return;
             container.scrollTo({
-                top: Utils.centeredLyricsTop(container, line),
+                top: Utils.centeredLyricsTop(container, line, container.id === 'playerEmbedLyricsContent' && container.hasAttribute('data-dev-big-lyrics') && !this.karaokeEnabled),
                 behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
             });
         });
@@ -11713,7 +11728,7 @@ const PlayerEmbed = (function () {
       lyricsManager.jumpAmToCurrentLine(true);
     } else {
       const line = embedLyrics.querySelector('.lyrics-line.active');
-      if (line) embedLyrics.scrollTo({top:Utils.centeredLyricsTop(embedLyrics,line),behavior:'smooth'});
+      if (line) embedLyrics.scrollTo({top:Utils.centeredLyricsTop(embedLyrics,line,embedLyrics.hasAttribute('data-dev-big-lyrics') && !lyricsManager?.karaokeEnabled),behavior:'smooth'});
     }
   }
   function pauseMiniFollow(event) {
@@ -11798,7 +11813,7 @@ const PlayerEmbed = (function () {
         } else if (!manager?.amActive) {
           const active = embedLyrics.querySelector('.lyrics-line.active');
           if (active && Number(embedLyrics.dataset.followAfter || 0) <= Date.now()) {
-            embedLyrics.scrollTop = Utils.centeredLyricsTop(embedLyrics, active);
+            embedLyrics.scrollTop = Utils.centeredLyricsTop(embedLyrics, active, large && !manager?.karaokeEnabled);
           }
         }
       });
