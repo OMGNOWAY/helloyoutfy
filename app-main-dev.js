@@ -8304,6 +8304,34 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
               transform-origin: center bottom;
             }
           }
+          /* Wide embedded karaoke is a centered stage, even for songs with
+             duet lanes or secondary/background vocals. Keep all timed words
+             in flow so revealing a syllable cannot rewrap the line. */
+          @container youtify-karaoke-pane (min-width: 760px) {
+            :host([data-yl-mini-big][data-yk-mode]) .lyrics-container:not(.is-unsynced) .lyrics-line:not(.lyrics-gap) {
+              padding-inline: var(--lyplus-padding-line, 0px) !important;
+              text-align: center !important;
+              font-size: calc(var(--lyplus-font-size-base, 34px) * 1.25) !important;
+              transform-origin: center bottom;
+            }
+            :host([data-yl-mini-big][data-yk-mode]) .lyrics-container:not(.is-unsynced) .lyrics-line:not(.lyrics-gap) :is(.lyrics-line-container,.main-vocal-container,.background-vocal-container,.background-vocal-wrap,.lyrics-translation-container,.lyrics-romanization-container) {
+              text-align: center !important;
+              transform-origin: center bottom;
+            }
+            :host([data-yl-mini-big][data-yk-mode]) .lyrics-container:not(.is-unsynced) .lyrics-line .background-vocal-container {
+              margin-inline: auto !important;
+            }
+            :host([data-yl-mini-big][data-yk-mode]) .lyrics-container:not(.is-unsynced) .lyrics-gap .main-vocal-container {
+              justify-content: center;
+            }
+          }
+          /* The start spacer is a child of the query container, so this does
+             not change the container's own dimensions or resize observation. */
+          @container youtify-karaoke-pane (min-width: 760px) {
+            :host([data-yl-mini-big][data-yk-mode]) .lyrics-container:not(.is-unsynced)::before {
+              height: 50% !important;
+            }
+          }
           :host([data-yl-mini-big]) .lyrics-container { overflow-y: auto !important; touch-action: pan-y; overscroll-behavior: contain; }
           /* Avoid per-line blur rasterization; focus still dims inactive lines. */
           :host([data-yl-mini-big]) .lyrics-container .lyrics-line { filter: none !important; }
@@ -8697,9 +8725,12 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
 
         const height = container.clientHeight || view.height;
         const embedded = this.amEl?.parentElement?.id === 'playerEmbedLyricsContent';
+        const centeredKaraoke = embedded && this.karaokeEnabled &&
+            this.amEl?.hasAttribute('data-yl-mini-big') && container.clientWidth >= 760;
+        const anchor = embedded && !centeredKaraoke ? .36 : .5;
         let centered = Number.isFinite(line.offsetTop) && line.offsetHeight > 0
-            ? line.offsetTop + line.offsetHeight / 2 - height * (embedded ? .36 : .5)
-            : Utils.centeredLyricsTop(container, line) + (embedded ? height * .14 : 0);
+            ? line.offsetTop + line.offsetHeight / 2 - height * anchor
+            : Utils.centeredLyricsTop(container, line) + height * (.5 - anchor);
         if (bounds.height <= view.height - margin * 2) {
             const min = container.scrollTop + bounds.bottom - view.bottom + margin;
             const max = container.scrollTop + bounds.top - view.top - margin;
