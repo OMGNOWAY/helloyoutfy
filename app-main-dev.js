@@ -6732,6 +6732,111 @@ function initLyrics() {
   console.log('✅ Lyrics manager initialized');
 }
 
+// Follow the renderer's media clock. Rebuild the timing index only when the lyric markup changes.
+class YoutifyKaraoke {
+    constructor(el) {
+        this.el = el;
+        this.root = el.shadowRoot;
+        this.rises = new Set();
+        this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+        const timed = '.lyrics-container, .lyrics-line, .lyrics-syllable';
+        const containsLyrics = node => node.nodeType === 1 && (node.matches(timed) || node.querySelector(timed));
+        this.observer = new MutationObserver(records => {
+            if (records.some(r => r.type === 'attributes' ? r.target.matches(timed) :
+                Array.from(r.addedNodes).some(containsLyrics) || Array.from(r.removedNodes).some(containsLyrics))) {
+                this.rebuild();
+            }
+        });
+        this.observer.observe(this.root, { childList: true, subtree: true, attributes: true,
+            attributeFilter: ['data-start-time', 'data-end-time'] });
+        this.rebuild();
+    }
+
+    clear() {
+        this.stopRises();
+        for (const el of this.root.querySelectorAll('[data-yk-line]')) delete el.dataset.ykLine;
+        for (const el of this.root.querySelectorAll('[data-yk-word]')) delete el.dataset.ykWord;
+        for (const el of this.root.querySelectorAll('[data-yk-part]')) delete el.dataset.ykPart;
+        this.entries = [];
+        this.events = [];
+        this.cursor = 0;
+        this.lastTime = NaN;
+    }
+
+    rebuild() {
+        this.clear();
+        const validTime = el => {
+            const { startTime, endTime } = el.dataset;
+            return startTime?.trim() && endTime?.trim() && Number.isFinite(+startTime) &&
+                Number.isFinite(+endTime) && +endTime > +startTime;
+        };
+        for (const line of this.root.querySelectorAll('.lyrics-container:not(.is-unsynced) .lyrics-line:not(.lyrics-gap)')) {
+            if (!validTime(line)) continue;
+            let start = Number(line.dataset.startTime), end = Number(line.dataset.endTime);
+            const count = this.entries.length;
+            for (const part of line.querySelectorAll('.lyrics-word .lyrics-syllable:not(.line-synced, .transliteration)')) {
+                if (!validTime(part)) continue;
+                const from = Number(part.dataset.startTime), to = Number(part.dataset.endTime);
+                this.entries.push({ el: part, start: from, end: to, key: 'ykPart' });
+                part.closest('.lyrics-word').dataset.ykWord = '';
+                start = Math.min(start, from);
+                end = Math.max(end, to);
+            }
+            if (this.entries.length > count) this.entries.push({ el: line, start, end, key: 'ykLine' });
+        }
+        for (const entry of this.entries) {
+            this.events.push({ at: entry.start, entry }, { at: entry.end, entry });
+        }
+        this.events.sort((a, b) => a.at - b.at);
+        this.update(Number(this.el.currentTime), false);
+    }
+
+    stopRises() {
+        for (const rise of this.rises) rise.cancel();
+        this.rises.clear();
+    }
+
+    pop(part) {
+        if (this.reducedMotion.matches || this.el.isUserScrolling) return;
+        const rise = part.animate([
+            { translate: '0 0', scale: '1' },
+            { offset: .32, translate: '0 -.075em', scale: '1.045' },
+            { offset: .65, translate: '0 -.015em', scale: '1.008' },
+            { translate: '0 0', scale: '1' }
+        ], { duration: 420, easing: 'cubic-bezier(.16,1,.3,1)' });
+        this.rises.add(rise);
+        rise.onfinish = rise.oncancel = () => this.rises.delete(rise);
+    }
+
+    setState(entry, time) {
+        const active = time >= entry.start && time < entry.end;
+        const state = active ? 'active' : entry.key === 'ykLine' ? 'inactive' : time < entry.start ? 'future' : 'past';
+        entry.el.dataset[entry.key] = state;
+    }
+
+    update(time, play) {
+        if (!Number.isFinite(time) || time === this.lastTime) return;
+        if (!Number.isFinite(this.lastTime) || time < this.lastTime || time - this.lastTime >= 500 || !play) {
+            this.cursor = 0;
+            this.stopRises();
+            for (const entry of this.entries) this.setState(entry, time);
+            while (this.cursor < this.events.length && this.events[this.cursor].at <= time) this.cursor++;
+        } else {
+            while (this.cursor < this.events.length && this.events[this.cursor].at <= time) {
+                const { at, entry } = this.events[this.cursor++];
+                this.setState(entry, time);
+                if (entry.key === 'ykPart' && at === entry.start && time < entry.end) this.pop(entry.el);
+            }
+        }
+        this.lastTime = time;
+    }
+
+    dispose() {
+        this.observer.disconnect();
+        this.clear();
+    }
+}
+
 class UnifiedLyricsManager {
     constructor() {
         this.apiKey = localStorage.getItem('youtifiy_lyrics_key') || '';
@@ -6762,6 +6867,7 @@ class UnifiedLyricsManager {
         this.amLoop = null;          // {start,end,index} in lyric-time ms while line-looping
         this.amBarTimer = null;
         this.amFontScale = Math.max(0.7, Math.min(1.8, Number(localStorage.getItem('youtifiy_lyrics_fontscale')) || 1));
+        this.karaokeEnabled = localStorage.getItem('youtify.dev.karaoke') === '1';
         this.amFocus = localStorage.getItem('youtifiy_lyrics_focus') === '1';
         this.amAmbient = true;       // cover glow is part of the normal lyrics view now
         this.amMenu = null; this.amSearch = null; this.amGlow = null;
@@ -8116,6 +8222,41 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             padding-top: 8px !important;
             padding-bottom: 20px !important;
           }
+          .lyrics-container .lyrics-line[data-yk-line] {
+            transition: opacity .45s cubic-bezier(.22,1,.36,1), transform .55s cubic-bezier(.22,1,.36,1) var(--lyrics-line-delay,0ms), filter .45s ease !important;
+            opacity: 1 !important; filter: none !important;
+          }
+          .lyrics-container:not(.user-scrolling,.touch-scrolling,.wheel-scrolling) .lyrics-line[data-yk-line="inactive"]:not(:focus-visible) { opacity: 0 !important; }
+          .lyrics-line[data-yk-line] .lyrics-line-container,
+          .lyrics-line[data-yk-line] .lyrics-word[data-yk-word] { transform: none !important; }
+          .lyrics-line[data-yk-line]::before { display: none !important; }
+          .lyrics-container .lyrics-line[data-yk-line] .lyrics-word[data-yk-word] .lyrics-syllable[data-yk-part] {
+            --yk-text: var(--lyplus-text-primary,var(--text-primary,#fff));
+            display: inline-block; transform-origin: center bottom;
+            opacity: var(--yk-opacity,1) !important; color: var(--yk-color,var(--yk-text)) !important;
+            transition: opacity .18s ease,color .18s ease !important;
+          }
+          [data-yk-part="future"] { --yk-opacity: 0; }
+          [data-yk-part="past"] { --yk-opacity: .78; }
+          [data-yk-part="active"] { --yk-color: color-mix(in srgb,var(--yk-text),var(--accent,#fff) 15%); }
+          .lyrics-container .lyrics-line[data-yk-line] .lyrics-word[data-yk-word] .lyrics-syllable[data-yk-part],
+          .lyrics-container .lyrics-line[data-yk-line] .lyrics-word[data-yk-word] .lyrics-syllable[data-yk-part] * {
+            background: none !important; -webkit-text-fill-color: currentColor !important;
+            text-shadow: none !important; box-shadow: none !important; filter: none !important;
+            mask: none !important; transform: none !important; animation: none !important;
+          }
+          .lyrics-container .lyrics-line[data-yk-line] .lyrics-word[data-yk-word] .lyrics-syllable[data-yk-part] * {
+            color: inherit !important; opacity: 1 !important;
+          }
+          .lyrics-word[data-yk-word] [data-yk-part]::before, .lyrics-word[data-yk-word] [data-yk-part]::after,
+          .lyrics-word[data-yk-word] [data-yk-part] *::before, .lyrics-word[data-yk-word] [data-yk-part] *::after { content: none !important; }
+          @media (prefers-reduced-motion: reduce) {
+            .lyrics-syllable[data-yk-part] { translate: none !important; scale: none !important; }
+          }
+          :host .lyrics-container:is(.user-scrolling,.touch-scrolling,.wheel-scrolling) .lyrics-line[data-yk-line],
+          :host .lyrics-container .lyrics-line[data-yk-line]:focus-visible { opacity: 1 !important; }
+          .lyrics-container:is(.user-scrolling,.touch-scrolling,.wheel-scrolling) [data-yk-part],
+          .lyrics-line:focus-visible [data-yk-part] { --yk-opacity: 1; --yk-color: var(--yk-text); translate: none !important; scale: none !important; }
           /* focus mode (toolbar toggle): dim + soften everything except the line being sung */
           :host([data-yl-focus]) .lyrics-line:not(.active) {
             opacity: 0.3; filter: blur(1.2px);
@@ -9110,7 +9251,20 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             return animate(-top, force, duration, line);
         };
     }
+    setKaraokeEnabled(enabled) {
+        this.karaokeEnabled = enabled;
+        try { localStorage.setItem('youtify.dev.karaoke', enabled ? '1' : '0'); } catch (e) {}
+        if (enabled) this.handleTimeUpdate();
+        else this.clearKaraoke();
+    }
+
+    clearKaraoke() {
+        this.karaoke?.dispose();
+        this.karaoke = null;
+    }
+
     exitAm() {
+        this.clearKaraoke();
         const el = this.amEl;
         el?.fetchAbortController?.abort();
         // Dispose between songs instead of reconnecting a renderer whose
@@ -9238,6 +9392,13 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
                 el.currentTime = t;
                 // The renderer checks its footer before clearing it on a backwards seek.
                 if (wasOnFullscreenFooter && !el.footerElement?.classList.contains('active')) this.jumpAmToCurrentLine();
+            }
+            if (this.karaokeEnabled && el.shadowRoot) {
+                if (this.karaoke?.el !== el) {
+                    this.clearKaraoke();
+                    this.karaoke = new YoutifyKaraoke(el);
+                }
+                this.karaoke.update(t, !force && !audio.paused && !audio.seeking);
             }
             this.syncAmWordTiming(t, force);
         }
@@ -10422,6 +10583,7 @@ const FullLyricsPlayer = (() => {
     const { elements } = settings;
     elements.layout.value = overlay.dataset.layout;
     elements.hidePast.checked = hidePastLyrics;
+    elements.karaoke.checked = !!lyricsManager?.karaokeEnabled;
     elements.motion.checked = LyricsBackdrop.isMotionEnabled();
     dialog.showModal();
     settings.scrollTo({ top: 0, behavior: 'instant' });
@@ -11395,6 +11557,7 @@ document.addEventListener('DOMContentLoaded', () => {
   settingsOptions?.addEventListener('change', ({ target: input }) => {
     switch (input.name) {
       case 'layout': FullLyricsPlayer.setLayout(input.value); break;
+      case 'karaoke': lyricsManager?.setKaraokeEnabled(input.checked); break;
       case 'hidePast': FullLyricsPlayer.setHidePastLyrics(input.checked); break;
       case 'motion': LyricsBackdrop.setMotion(input.checked); break;
       case 'spacing': lyricsManager?.setSpacing(Number(input.value)); break;
