@@ -11960,237 +11960,143 @@ const LyricsPopout = (function () {
   }
 
   const PIP_STYLES = `
-  @import url('https://fonts.googleapis.com/css2?family=Margarine&display=swap');
-    :root { color-scheme: dark; }
+    @import url('https://fonts.googleapis.com/css2?family=Margarine&display=swap');
+    :root { color-scheme: dark; --pip-ink: #fff; --pip-muted: rgba(255,255,255,.65); }
     * { box-sizing: border-box; }
-    html, body {
-      margin: 0; height: 100%; overflow: hidden;
-      background: var(--bg-primary); color: var(--text-primary);
-      font-family: 'Margarine', system-ui;
-      display: flex; flex-direction: column;
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+    body {
+      display: flex; flex-direction: column; isolation: isolate;
+      position: relative; background: var(--bg-primary,#17191d);
+      color: var(--pip-ink); font-family: 'Margarine', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .pip-backdrop {
+      position: absolute; inset: -60px; z-index: -2; pointer-events: none;
+      background: var(--bg-secondary,#292d32) center / cover no-repeat;
+      filter: blur(45px) saturate(1.35) brightness(.76);
+      transform: scale(1.14); opacity: .94;
+      animation: pipAmbient 32s ease-in-out infinite alternate;
+    }
+    @keyframes pipAmbient {
+      from { transform: scale(1.14) translate(-1.5%, -1%); }
+      to { transform: scale(1.3) translate(2%, 2%); }
+    }
+    body::before {
+      content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+      background: linear-gradient(145deg,rgba(12,14,19,.35),rgba(12,14,19,.08) 50%,rgba(12,14,19,.52)),
+        linear-gradient(180deg,rgba(12,14,19,.23),transparent 22%,transparent 76%,rgba(12,14,19,.25));
     }
     .pip-header {
-      display: flex; align-items: center; gap: 14px;
-      padding: 18px 20px; flex-shrink: 0;
+      display: flex; align-items: center; gap: 11px; flex: none;
+      padding: 17px 18px 9px; min-width: 0;
       -webkit-app-region: drag;
     }
     .pip-art {
-      width: 52px; height: 52px; border-radius: 12px;
-      background-color: var(--bg-tertiary); background-size: cover;
-      background-position: center; flex-shrink: 0;
-      box-shadow: 0 6px 20px rgba(0,0,0,0.35);
-      transition: width .2s ease, height .2s ease;
+      width: 44px; height: 44px; border-radius: 9px; flex: none;
+      background: rgba(255,255,255,.09) center / cover no-repeat;
+      box-shadow: 0 3px 12px rgba(0,0,0,.2);
+      outline: 1px solid rgba(255,255,255,.12); outline-offset: -1px;
     }
-    .pip-meta { min-width: 0; }
-    .pip-title {
-      font-size: 15px; font-weight: 700; white-space: nowrap;
-      overflow: hidden; text-overflow: ellipsis;
-      letter-spacing: -0.01em; margin-bottom: 3px;
+    .pip-meta { min-width: 0; flex: 1; }
+    .pip-title,.pip-artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pip-title { font-size: 14px; font-weight: 700; line-height: 1.25; }
+    .pip-artist { font-size: 11px; color: var(--pip-muted); margin-top: 3px; }
+    .pip-header-action {
+      flex: none; width: 33px; height: 33px; border-radius: 50%;
+      display: grid; place-items: center; color: var(--pip-muted);
+      border: 1px solid transparent; background: transparent; cursor: pointer;
+      -webkit-app-region: no-drag;
     }
-    .pip-artist {
-      font-size: 12.5px; font-weight: 500; color: var(--text-secondary);
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    .pip-header-action:hover,.pip-header-action[aria-pressed="true"] {
+      color: white; background: rgba(255,255,255,.12);
     }
-    .pip-body { flex: 1; min-height: 0; position: relative; }
-
-    .pip-line-mode {
-      position: absolute; inset: 0; bottom: 98px;
-      display: flex; align-items: center; justify-content: center;
-      overflow-y: auto; overflow-x: hidden; scrollbar-width: none;
-      padding: 12px 28px; text-align: center;
-    }
-    .pip-line-mode::-webkit-scrollbar { width: 0; }
-    .pip-current-line {
-      font-size: clamp(15px, 6.5vw, 24px);
-      font-weight: 700; line-height: 1.45; letter-spacing: -0.01em;
-      color: var(--text-primary);
-      overflow-wrap: break-word; word-break: break-word; hyphens: auto;
-    }
-    .pip-current-line.animate-in { animation: pipSlideIn .4s cubic-bezier(.22,.8,.3,1); }
-    @keyframes pipSlideIn {
-      from { transform: translateY(18px); opacity: 0; }
-      to   { transform: translateY(0);    opacity: 1; }
-    }
-
-    .pip-lyrics, .pip-list-mode {
-      position: absolute; inset: 0; bottom: 98px; overflow-y: auto;
-      padding: 4px 20px 16px;
-      scroll-behavior: smooth; scrollbar-width: none;
-      mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 100%);
-    }
-    .pip-lyrics::-webkit-scrollbar, .pip-list-mode::-webkit-scrollbar { width: 0; }
-    .lyrics-line {
-      padding: 9px 4px; font-size: 15px; line-height: 1.5; font-weight: 500;
-      color: var(--text-muted); transition: color .25s ease, transform .25s ease;
-      transform-origin: left center; cursor: default;
-      overflow-wrap: break-word; word-break: break-word;
-    }
-    .lyrics-line.active {
-      color: var(--text-primary); font-weight: 700; transform: scale(1.015);
-    }
-    .lyrics-line.passed { opacity: 0.55; }
-    .pip-empty {
-      display: flex; flex-direction: column; align-items: center;
-      justify-content: center; height: 100%; gap: 10px;
-      color: var(--text-muted); font-size: 13px; text-align: center; padding: 20px;
-    }
-    .pip-empty::before { content: '🎤'; font-size: 26px; opacity: 0.4; }
-
-    .pip-controls-wrap {
-      position: absolute; left: 0; right: 0; bottom: 0;
-      padding: 10px 16px 16px;
-      background: linear-gradient(to top, var(--bg-primary) 40%, transparent 100%);
-    }
-    .pip-seek-row {
-      display: flex; align-items: center; gap: 8px;
-      margin-bottom: 6px;
-    }
-    .pip-seek-time {
-      font-size: 10.5px; font-weight: 600; color: var(--text-muted);
-      min-width: 30px; flex-shrink: 0; font-variant-numeric: tabular-nums;
-    }
-    .pip-seek-time.pip-seek-duration { text-align: right; }
-    .pip-seek-bar {
-      flex: 1; height: 12px; display: flex; align-items: center;
-      cursor: pointer; touch-action: none;
-    }
-    .pip-seek-track {
-      position: relative; width: 100%; height: 4px; border-radius: 2px;
-      background: var(--bg-hover);
-      overflow: visible;
-    }
-    .pip-seek-fill {
-      position: absolute; left: 0; top: 0; bottom: 0; width: 0%;
-      background: var(--accent); border-radius: 2px;
-    }
-    .pip-seek-thumb {
-      position: absolute; top: 50%; left: 0%;
-      width: 11px; height: 11px; border-radius: 50%;
-      background: var(--accent); transform: translate(-50%, -50%);
-      box-shadow: 0 1px 4px rgba(0,0,0,0.4);
-      opacity: 0; transition: opacity .15s ease;
-    }
-    .pip-seek-bar:hover .pip-seek-thumb,
-    .pip-seek-bar.dragging .pip-seek-thumb { opacity: 1; }
-    .pip-controls {
-      display: flex; align-items: center; justify-content: center; gap: 22px;
-    }
-    .pip-ctrl-btn {
-      background: none; border: none; color: var(--text-secondary); cursor: pointer;
-      display: flex; align-items: center; justify-content: center;
-      width: 32px; height: 32px; border-radius: 50%; transition: all .15s ease;
-      flex-shrink: 0;
-    }
-    .pip-ctrl-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
-    .pip-ctrl-btn.play-pause {
-      width: 42px; height: 42px; background: var(--accent); color: #fff;
-      box-shadow: 0 4px 14px rgba(0,0,0,0.25);
-    }
-    .pip-ctrl-btn.play-pause:hover { background: var(--accent-hover); }
-
-    body.pip-compact .pip-header {
-      flex-direction: column; text-align: center;
-      padding: 26px 20px 6px;
-    }
-    body.pip-compact .pip-art { width: 84px; height: 84px; margin-bottom: 2px; }
-    body.pip-compact .pip-title, body.pip-compact .pip-artist {
-      white-space: normal; overflow: visible; text-overflow: clip; max-width: 100%;
-    }
-    body.pip-compact .pip-title { font-size: 16px; }
-
-    body.pip-compact .pip-line-mode,
-    body.pip-compact .pip-list-mode { display: none !important; }
-    body.pip-compact .pip-controls-wrap {
-      position: static; background: none; padding: 8px 16px 26px;
-    }
-
-    /* Spicy Lyrics-style picture-in-picture: the lyrics fill the window. */
-    .pip-backdrop {
-      position: fixed; inset: -50px; z-index: 0; pointer-events: none;
-      background-position: center; background-size: cover;
-      filter: blur(48px) brightness(.38) saturate(1.3); opacity: .9;
-      transform: scale(1.1);
-    }
-    body::before {
-      content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none;
-      background: linear-gradient(180deg, rgba(9,10,16,.55), rgba(9,10,16,.1) 40%, rgba(9,10,16,.72));
-    }
-    .pip-header, .pip-body { position: relative; z-index: 1; }
-    .pip-header {
-      padding: 13px 18px 9px; gap: 11px;
-      background: linear-gradient(180deg, rgba(0,0,0,.25), transparent);
-    }
-    .pip-art { width: 44px; height: 44px; border-radius: 8px; }
-    .pip-body { overflow: hidden; }
+    .pip-body { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
     .pip-line-mode { display: none !important; }
     .pip-list-mode {
-      display: block !important; top: 0; bottom: 91px;
-      padding: min(15vh, 68px) 22px 35%;
-      scroll-behavior: auto; overscroll-behavior: contain;
-      -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 75%, transparent 99%);
-      mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 75%, transparent 99%);
+      position: relative; flex: 1; min-height: 0; overflow: auto;
+      padding: 4px clamp(17px,6vw,36px); scrollbar-width: none;
+      overscroll-behavior: contain; overflow-anchor: none;
+      -webkit-mask-image: linear-gradient(transparent,#000 12%,#000 88%,transparent);
+      mask-image: linear-gradient(transparent,#000 12%,#000 88%,transparent);
+    }
+    .pip-list-mode::-webkit-scrollbar { display: none; }
+    .pip-list-mode.pip-synced:not(:has(.pip-empty))::before,
+    .pip-list-mode.pip-synced:not(:has(.pip-empty))::after {
+      content: ''; display: block; height: var(--pip-spacer, 120px); pointer-events: none;
     }
     .pip-list-mode .lyrics-line {
-      display: block; padding: 9px 5px; margin-bottom: 9px;
-      font-size: clamp(19px, 5.8vw, 35px); line-height: 1.35;
-      letter-spacing: -.035em; font-weight: 750;
-      color: rgba(255,255,255,.42);
-      opacity: .7; transform: none;
-      transition: color .22s ease, opacity .22s ease, filter .22s ease, transform .22s ease;
-      white-space: pre-wrap;
+      display: block; margin: 0; padding: 10px 2px;
+      font-size: clamp(21px,7vw,42px); font-weight: 750;
+      line-height: 1.22; letter-spacing: -.035em; white-space: pre-wrap;
+      overflow-wrap: anywhere; color: white; opacity: .35;
+      transform-origin: left center;
+      transition: opacity .34s ease, transform .34s cubic-bezier(.22,1,.36,1);
     }
-    .pip-list-mode .lyrics-line.active {
-      color: #fff; opacity: 1; transform: translateX(2px);
-      text-shadow: 0 2px 18px rgba(255,255,255,.08);
+    .pip-list-mode .lyrics-line.passed { opacity: .30; }
+    .pip-list-mode .lyrics-line.active { opacity: 1; transform: scale(1.015); }
+    .pip-list-mode .lyrics-line.pip-opposite {
+      text-align: right; transform-origin: right center; padding-left: 10%;
     }
-    .pip-list-mode .lyrics-line.passed { opacity: .4; }
-    .pip-list-mode .lyrics-line.pip-seekable { cursor: pointer; }
+    .pip-list-mode.pip-duet .lyrics-line:not(.pip-opposite) { padding-right: 10%; }
+    .pip-list-mode:not(.pip-synced) .lyrics-line { opacity: .9; font-weight: 600; }
+    .pip-list-mode.pip-browsing .lyrics-line { opacity: .72; }
+    .pip-list-mode.pip-browsing .lyrics-line.active,
     .pip-list-mode .lyrics-line.pip-seekable:hover { opacity: 1; }
-    .pip-list-mode .pip-word {
-      color: inherit;
-    }
+    .pip-list-mode .lyrics-line.pip-seekable { cursor: pointer; }
+    .pip-word { color: inherit; }
     .pip-list-mode .lyrics-line.active .pip-word {
-      color: transparent;
+      color: transparent; -webkit-text-fill-color: transparent;
       background-image: linear-gradient(to right,
-        #fff 0%, #fff var(--pip-fill, 0%),
-        rgba(255,255,255,.4) var(--pip-fill, 0%), rgba(255,255,255,.4) 100%);
+        #fff 0%,#fff var(--pip-fill,0%),rgba(255,255,255,.42) var(--pip-fill,0%),rgba(255,255,255,.42) 100%);
       -webkit-background-clip: text; background-clip: text;
     }
-    .pip-backing {
-      display: block; font-size: .67em; font-weight: 600;
-      color: rgba(255,255,255,.5); margin-top: 3px;
+    .pip-backing,.pip-translation,.pip-romanization {
+      display: block; margin-top: 5px; font-size: .56em;
+      line-height: 1.3; font-weight: 550; letter-spacing: 0; color: rgba(255,255,255,.73);
+    }
+    .pip-backing { font-size: .66em; color: rgba(255,255,255,.64); }
+    .pip-empty {
+      display: grid; place-content: center; height: 100%; padding: 16px;
+      color: var(--pip-muted); font-size: 14px; text-align: center;
     }
     .pip-resume {
-      display: none; position: absolute; z-index: 4;
-      bottom: 111px; left: 50%; transform: translateX(-50%);
-      color: #fff; background: rgba(22,22,30,.86);
-      border: 1px solid rgba(255,255,255,.2);
-      border-radius: 22px; padding: 9px 13px;
-      font: 600 12px system-ui, sans-serif; cursor: pointer;
-      box-shadow: 0 6px 24px rgba(0,0,0,.4);
-      backdrop-filter: blur(14px); white-space: nowrap;
+      display: none; position: absolute; z-index: 3; bottom: 90px; left: 50%;
+      transform: translateX(-50%); color: #fff; background: rgba(22,22,28,.84);
+      border: 1px solid rgba(255,255,255,.18); border-radius: 100px;
+      padding: 9px 15px; font: 600 12px system-ui,sans-serif; white-space: nowrap;
+      cursor: pointer; backdrop-filter: blur(12px);
     }
     .pip-resume.show { display: block; }
     .pip-controls-wrap {
-      z-index: 3; padding: 18px 16px 14px;
-      background: linear-gradient(0deg, rgba(9,10,16,.95), rgba(9,10,16,.74) 65%, transparent);
-      backdrop-filter: blur(10px);
+      flex: none; padding: 6px 18px 11px;
+      display: flex; flex-direction: column; gap: 4px;
     }
-    body.pip-compact .pip-header {
-      flex-direction: row; text-align: left; padding: 9px 12px;
-    }
-    body.pip-compact .pip-art { width: 34px; height: 34px; margin: 0; }
+    .pip-seek-row { display: flex; align-items: center; gap: 8px; }
+    .pip-seek-time { font: 500 10px system-ui,sans-serif; color: var(--pip-muted); min-width: 28px; font-variant-numeric: tabular-nums; }
+    .pip-seek-duration { text-align: right; }
+    .pip-seek-bar { flex: 1; height: 14px; display: flex; align-items: center; cursor: pointer; touch-action: none; }
+    .pip-seek-track { position: relative; width: 100%; height: 3px; border-radius: 5px; background: rgba(255,255,255,.20); }
+    .pip-seek-fill { position: absolute; inset: 0 auto 0 0; width: 0%; border-radius: inherit; background: rgba(255,255,255,.92); }
+    .pip-seek-thumb { position: absolute; top: 50%; left: 0; width: 9px; height: 9px; border-radius: 50%; background: white; transform: translate(-50%,-50%); opacity: 0; }
+    .pip-seek-bar:is(:hover,.dragging) .pip-seek-thumb { opacity: 1; }
+    .pip-controls { display: flex; justify-content: center; align-items: center; gap: clamp(7px,4vw,22px); }
+    .pip-ctrl-btn { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border: 0; border-radius: 50%; background: transparent; color: var(--pip-muted); cursor: pointer; }
+    .pip-ctrl-btn:hover { background: rgba(255,255,255,.12); color: white; }
+    .pip-ctrl-btn.play-pause { width: 39px; height: 39px; color: #202126; background: #fff; }
+    .pip-ctrl-btn.play-pause:hover { background: rgba(255,255,255,.85); }
+    button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+    body.pip-hide-controls .pip-controls-wrap { display: none; }
+    body.pip-hide-controls .pip-resume { bottom: 15px; }
+    body.pip-compact .pip-header { padding: 9px 11px 5px; gap: 8px; }
+    body.pip-compact .pip-art { width: 32px; height: 32px; }
     body.pip-compact .pip-title { font-size: 12px; }
     body.pip-compact .pip-artist { font-size: 10px; }
-    body.pip-compact .pip-list-mode {
-      display: block !important; bottom: 77px; padding: 24px 13px 40%;
-    }
-    body.pip-compact .pip-list-mode .lyrics-line { font-size: clamp(16px, 5.7vw, 23px); }
-    body.pip-compact .pip-controls-wrap { position: absolute; padding: 7px 8px 9px; }
-    body.pip-compact .pip-resume { bottom: 89px; }
-    body.pip-compact .pip-controls { gap: 10px; }
-    body.pip-compact .pip-ctrl-btn.play-pause { width: 34px; height: 34px; }
+    body.pip-compact .pip-list-mode .lyrics-line { font-size: clamp(16px,6.5vw,24px); padding-block: 7px; }
+    body.pip-compact .pip-controls-wrap { padding: 2px 9px 6px; }
+    body.pip-compact .pip-ctrl-btn { width: 28px; height: 28px; }
+    body.pip-compact .pip-ctrl-btn.play-pause { width: 32px; height: 32px; }
     @media (prefers-reduced-motion: reduce) {
+      .pip-backdrop { animation: none; }
       .pip-list-mode .lyrics-line { transition: none; }
     }
   `;
@@ -12223,6 +12129,7 @@ const LyricsPopout = (function () {
           <div class="pip-title" id="pipTitle">No track playing</div>
           <div class="pip-artist" id="pipArtist"></div>
         </div>
+        <button class="pip-header-action" id="pipToggleControls" type="button" aria-label="Hide playback controls" title="Hide playback controls" aria-pressed="false"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="2" fill="currentColor" stroke="none"/></svg></button>
       </div>
       <div class="pip-body">
         <div class="pip-line-mode" id="pipLineMode" style="display:none;">
@@ -12252,6 +12159,14 @@ const LyricsPopout = (function () {
       </div>
     `;
 
+    const controlsToggle = win.document.getElementById('pipToggleControls');
+    controlsToggle.addEventListener('click', () => {
+      const hidden = win.document.body.classList.toggle('pip-hide-controls');
+      controlsToggle.setAttribute('aria-pressed', String(hidden));
+      controlsToggle.setAttribute('aria-label', hidden ? 'Show playback controls' : 'Hide playback controls');
+      controlsToggle.title = hidden ? 'Show playback controls' : 'Hide playback controls';
+      updateLayoutMode();
+    });
     win.document.getElementById('pipPrevBtn').addEventListener('click', () => {
       if (typeof previousTrack === 'function') previousTrack();
     });
@@ -12340,6 +12255,9 @@ const LyricsPopout = (function () {
     if (!pipWindow) return;
     const compact = pipWindow.innerWidth < COMPACT_WIDTH || pipWindow.innerHeight < COMPACT_HEIGHT;
     pipWindow.document.body.classList.toggle('pip-compact', compact);
+    const list = pipWindow.document.getElementById('pipLyrics');
+    if (list) list.style.setProperty('--pip-spacer', Math.round(list.clientHeight * .5) + 'px');
+    centerPipLine(true);
   }
 
   function syncPlayButton() {
@@ -12439,6 +12357,9 @@ const LyricsPopout = (function () {
       return {
         text, start: Number.isFinite(begin) ? begin : 0,
         end: Number.isFinite(end) ? end : 0, words, backing,
+        opposite: !!(snapshot.raw && (line.alignment === 'end' || (line.alignment === undefined && line.oppositeTurn))),
+        translation: snapshot.raw && typeof line.translation === 'string' && line.translation.trim() !== text.trim() ? line.translation : '',
+        romanization: snapshot.raw && typeof line.romanizedText === 'string' && line.romanizedText.trim() !== text.trim() ? line.romanizedText : '',
         element: null, wordElements: []
       };
     }).filter(Boolean);
@@ -12476,6 +12397,8 @@ const LyricsPopout = (function () {
         const row = pipRows[i];
         const element = doc.createElement('div');
         element.className = 'lyrics-line';
+        element.dir = 'auto';
+        element.classList.toggle('pip-opposite', row.opposite);
         element.dataset.index = String(i);
         if (snapshot.synced) {
           element.classList.add('pip-seekable');
@@ -12498,6 +12421,14 @@ const LyricsPopout = (function () {
           backing.textContent = row.backing;
           element.appendChild(backing);
         }
+        for (const [kind, value] of [['romanization', row.romanization], ['translation', row.translation]]) {
+          if (!value) continue;
+          const detail = doc.createElement('small');
+          detail.className = 'pip-' + kind;
+          detail.dir = 'auto';
+          detail.textContent = value;
+          element.appendChild(detail);
+        }
         row.element = element;
         fragment.appendChild(element);
       }
@@ -12507,8 +12438,12 @@ const LyricsPopout = (function () {
         empty.textContent = snapshot.loading ? 'Loading lyrics...' : 'No lyrics loaded for this track';
         fragment.appendChild(empty);
       }
+      list.classList.toggle('pip-synced', snapshot.synced);
+      list.classList.toggle('pip-duet', pipRows.some(row => row.opposite) && pipRows.some(row => !row.opposite));
+      list.classList.toggle('pip-browsing', pipSyncPaused);
       list.replaceChildren(fragment);
       if (changedTrack) list.scrollTop = 0;
+      updateLayoutMode();
       doc.getElementById('pipResume')?.classList.toggle('show', pipSyncPaused);
     }
     // Loading may finish with no result and no change to the parsed array.
@@ -12565,6 +12500,7 @@ const LyricsPopout = (function () {
     function pauseFollow() {
       if (!pipSynced) return;
       pipSyncPaused = true;
+      list.classList.add('pip-browsing');
       resume.classList.add('show');
     }
     list.addEventListener('wheel', pauseFollow, { passive: true });
@@ -12579,12 +12515,14 @@ const LyricsPopout = (function () {
       const time = Math.max(0, (row.start + (Number(manager.amOffsetMs) || 0)) / 1000);
       audio.currentTime = Number.isFinite(audio.duration) ? Math.min(time, audio.duration) : time;
       pipSyncPaused = false;
+      list.classList.remove('pip-browsing');
       resume.classList.remove('show');
       syncWordTiming();
       centerPipLine(true);
     });
     resume.addEventListener('click', () => {
       pipSyncPaused = false;
+      list.classList.remove('pip-browsing');
       resume.classList.remove('show');
       syncWordTiming();
       centerPipLine(true);
@@ -12599,7 +12537,7 @@ const LyricsPopout = (function () {
       return false;
     }
 
-    pipWindow = await documentPictureInPicture.requestWindow({ width: 420, height: 560 });
+    pipWindow = await documentPictureInPicture.requestWindow({ width: 360, height: 560 });
     buildDocument(pipWindow);
     initPipLyricsInteractions(pipWindow);
     syncTrackInfo();
