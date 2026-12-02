@@ -8226,6 +8226,9 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             opacity: 1 !important; filter: none !important;
           }
           .lyrics-container:not(.user-scrolling,.touch-scrolling,.wheel-scrolling) .lyrics-line[data-yk-line="future"]:not(:focus-visible) { opacity: 0 !important; }
+          /* Completed lines stay readable but clearly recede behind the active line.
+             Restore full opacity during manual scrolling or keyboard focus. */
+          .lyrics-container:not(.user-scrolling,.touch-scrolling,.wheel-scrolling) .lyrics-line[data-yk-line="past"]:not(:focus-visible) { opacity: .4 !important; }
           .lyrics-line[data-yk-line] .lyrics-line-container,
           .lyrics-line[data-yk-line] .lyrics-word[data-yk-word] { transform: none !important; }
           .lyrics-line[data-yk-line]::before { display: none !important; }
