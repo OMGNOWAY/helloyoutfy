@@ -6809,8 +6809,7 @@ class YoutifyKaraoke {
     }
 
     setState(entry, time) {
-        const active = time >= entry.start && time < entry.end;
-        const state = active ? 'active' : entry.key === 'ykLine' ? 'inactive' : time < entry.start ? 'future' : 'past';
+        const state = time < entry.start ? 'future' : time < entry.end ? 'active' : 'past';
         entry.el.dataset[entry.key] = state;
     }
 
@@ -8226,7 +8225,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             transition: opacity .45s cubic-bezier(.22,1,.36,1), transform .55s cubic-bezier(.22,1,.36,1) var(--lyrics-line-delay,0ms), filter .45s ease !important;
             opacity: 1 !important; filter: none !important;
           }
-          .lyrics-container:not(.user-scrolling,.touch-scrolling,.wheel-scrolling) .lyrics-line[data-yk-line="inactive"]:not(:focus-visible) { opacity: 0 !important; }
+          .lyrics-container:not(.user-scrolling,.touch-scrolling,.wheel-scrolling) .lyrics-line[data-yk-line="future"]:not(:focus-visible) { opacity: 0 !important; }
           .lyrics-line[data-yk-line] .lyrics-line-container,
           .lyrics-line[data-yk-line] .lyrics-word[data-yk-word] { transform: none !important; }
           .lyrics-line[data-yk-line]::before { display: none !important; }
