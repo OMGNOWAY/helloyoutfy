@@ -89,12 +89,13 @@ async function run(browser,origin,name,large,full=false,webgl=true) {
   let traceStarted=false;
   const result={scenario:name,status:'failed',errors};
   try {
-    await context.tracing.start({screenshots:true,snapshots:true,sources:false});
-    traceStarted=true;
     await page.goto(origin,{waitUntil:'domcontentloaded',timeout:45000});
     await page.waitForFunction(()=>typeof lyricsManager!=='undefined' && lyricsManager && document.getElementById('app')?.hasAttribute('data-free-layout'),{},{timeout:30000});
     if(large) await page.waitForFunction(()=>document.getElementById('playerEmbedLyricsContent')?.hasAttribute('data-dev-big-lyrics'),{},{timeout:15000});
     await page.evaluate(async ({fixture,full,origin})=>{
+      // The first-visit changelog otherwise intercepts wheel input and Settings.
+      localStorage.setItem('lastChangelogVersion', version);
+      ChangelogManager.close();
       await lyricsManager.dbReady;
       const track={uid:'dev-browser-test',title:'Synthetic playback',artist:'Local fixture',album:'Browser test',duration:150};
       queue=[track];tracks=[track];currentTrackIndex=0;
@@ -137,6 +138,7 @@ async function run(browser,origin,name,large,full=false,webgl=true) {
       const el=lyricsManager.amEl,host=el?.parentElement;
       return {elapsedMs:sum,frames:frameTimes.length,fps:frameTimes.length*1000/sum,p95FrameMs:sorted[Math.floor(sorted.length*.95)]||0,slowFrames:frameTimes.filter(ms=>ms>33.4).length,longTasks:longTasks.length,longTaskMs:longTasks.reduce((a,b)=>a+b,0),rendererHost:host?.id,rendererVersion:customElements.get('am-lyrics')?.version||'pinned CDN',lineCount:el?.shadowRoot?.querySelectorAll('.lyrics-line').length,playbackSeconds:audio.currentTime,backgroundReady:document.getElementById('bigLyricsLayoutCanvas')?.hasAttribute('data-ready'),layout:host?.getBoundingClientRect().toJSON()};
     });
+    const after=Object.fromEntries((await session.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
     await session.send('Tracing.end');
     const {stream}=await tracingComplete;
     if(stream){
@@ -145,15 +147,18 @@ async function run(browser,origin,name,large,full=false,webgl=true) {
       await session.send('IO.close',{handle:stream});
       fs.writeFileSync(path.join(out,name+'-chrome-trace.json'),Buffer.concat(parts));
     }
-    const after=Object.fromEntries((await session.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
     const delta={};for(const key of ['TaskDuration','ScriptDuration','LayoutDuration','RecalcStyleDuration','LayoutCount','RecalcStyleCount'])delta[key]=(after[key]||0)-(before[key]||0);
     result.sample=sample;result.metrics=delta;
     if(!full && large){
+      // Capture interaction snapshots only after the timed frame sample.
+      await context.tracing.start({screenshots:true,snapshots:true,sources:false});
+      traceStarted=true;
       const scroll=await page.evaluate(()=>{const el=lyricsManager.amEl,c=el.shadowRoot.querySelector('.lyrics-container');return {top:c.scrollTop,max:c.scrollHeight-c.clientHeight};});
       const box=await page.locator('#playerEmbedLyricsContent').boundingBox();
       assert(box&&scroll.max>0,'Large lyrics are not scrollable');
       await page.mouse.move(box.x+box.width*.6,box.y+box.height*.6);
       await page.mouse.wheel(0,420);
+      await page.locator('#miniBigLyricsResume').waitFor({state:'visible',timeout:5000});
       await page.waitForTimeout(800);
       const first=await page.evaluate(()=>lyricsManager.amEl.shadowRoot.querySelector('.lyrics-container').scrollTop);
       await page.waitForTimeout(7000);
@@ -165,6 +170,7 @@ async function run(browser,origin,name,large,full=false,webgl=true) {
       await page.locator('#fullLyricsSettingsClose').click();
       await page.locator('#miniBigLyricsResume').click({timeout:5000});
       await page.waitForTimeout(800);
+      assert(await page.evaluate(()=>lyricsManager.amEl.autoScroll && !document.getElementById('playerEmbedLyricsContent').dataset.followAfter), 'Resume did not restore automatic follow');
       result.resumeScrollTop=await page.evaluate(()=>lyricsManager.amEl.shadowRoot.querySelector('.lyrics-container').scrollTop);
     }
     result.status='passed';

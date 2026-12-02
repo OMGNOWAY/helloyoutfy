@@ -8546,23 +8546,6 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const limit = Number.isFinite(container.scrollHeight) ? container.scrollHeight - height : Infinity;
         return Math.max(0, Math.min(limit, centered));
     }
-    // Use a single browser viewport scroll in the mini card, not per-row springs.
-    scrollMiniAmLine(container, line, recenter = false, immediate = false) {
-        const el = this.amEl, host = el?.parentElement;
-        if (!el || !container?.clientHeight || !line || line.classList.contains('lyrics-footer') ||
-            el.isUserScrolling || Number(host?.dataset.followAfter || 0) > Date.now()) return;
-        const now = performance.now();
-        const last = this._miniAmScroll;
-        if (last?.el === el && last.container === container && last.line === line && !immediate &&
-            (!recenter || now - last.at < 500)) return;
-        const top = this.getFullscreenAmScrollTop(container, line);
-        if (!immediate && last?.el === el && last.container === container &&
-            Math.abs(last.top - top) < 1 && now - last.at < 500) return;
-        this._miniAmScroll = {el, container, line, top, at:now};
-        if (Math.abs(container.scrollTop - top) <= 1) return;
-        this.amScrollUntil = Date.now() + 500;
-        container.scrollTo({top, behavior: el.shouldReduceMotion || document.body.classList.contains('performance-mode') ? 'instant' : 'smooth'});
-    }
     scrollAmLineIntoView(container, line, force = false) {
         const el = this.amEl;
         if (!el || !container || !line) return;
@@ -9057,7 +9040,6 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         this.amEl.toggleAttribute('data-yl-fullscreen', fullScreen);
         this.amEl.toggleAttribute('data-yl-mini-big', fullScreen && embedded);
         this.amEl.autoScroll = !(fullScreen && embedded && Number(host.dataset.followAfter || 0)>Date.now());
-        this._miniAmScroll = null;
         this._miniNativeTarget = null;
         const ink = fullScreen ? 'var(--full-lyrics-ink, #fff)' : 'var(--text-primary, #ffffff)';
         const muted = fullScreen ? (embedded ? 'color-mix(in srgb, var(--full-lyrics-ink, #fff) 68%, transparent)' : 'color-mix(in srgb, var(--full-lyrics-ink, #fff) 40%, transparent)') : 'var(--text-secondary, #a0a0a0)';
@@ -9138,7 +9120,6 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         this._lastAmT = null;
         this.amWordTimingStates = new WeakMap();
         this.amWordTimingScope = null;
-        this._miniAmScroll = null;
         this._miniNativeTarget = null;
         this._miniClock = null;
         this._miniWordClock = null;
@@ -10093,6 +10074,8 @@ function createLyricsBackground(canvas, isMotionEnabled) {
   let needsPaint = true;
   let sizeDirty = true;
   let lastPaint = null;
+  const miniHost = document.getElementById('playerEmbedLyricsContent');
+  let largeMiniBackdrop = false;
   let performanceMode = document.body.classList.contains('performance-mode');
   let motionEnabled = isMotionEnabled();
   let phase = 0, level = .35, playingAmount = 0, analysisAmount = 0;
@@ -10145,7 +10128,14 @@ function createLyricsBackground(canvas, isMotionEnabled) {
     const animate = shouldAnimate();
     if (!image && !hasImage) return;
     // Allow for fractional display refresh intervals when capping background draws.
-    const frameRate = performanceMode ? 15 : 30;
+    // Budget the soft background separately from the native word animations.
+    const largeMini = animate && !document.body.classList.contains('full-lyrics-open') &&
+      miniHost?.hasAttribute('data-dev-big-lyrics') && !miniHost.closest('[data-dev-removed]');
+    if (largeMiniBackdrop !== largeMini) {
+      largeMiniBackdrop = largeMini;
+      sizeDirty = true;
+    }
+    const frameRate = performanceMode ? 15 : largeMini ? 20 : 30;
     if (animate && !needsPaint && lastPaint !== null && now - lastPaint < 1000 / frameRate - .75) {
       schedule();
       return;
@@ -10156,8 +10146,8 @@ function createLyricsBackground(canvas, isMotionEnabled) {
         const width = canvas.clientWidth, height = canvas.clientHeight;
         if (!width || !height) return;
         // The soft color field stays readable at a lower render resolution.
-        const maxWidth = performanceMode ? 320 : 1280;
-        const maxHeight = performanceMode ? 200 : 800;
+        const maxWidth = performanceMode ? 320 : largeMini ? 512 : 1280;
+        const maxHeight = performanceMode ? 200 : largeMini ? 320 : 800;
         const scale = Math.min(window.devicePixelRatio || 1, maxWidth / width, maxHeight / height);
         const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
         if (canvas.width !== w || canvas.height !== h) {
@@ -11494,9 +11484,7 @@ const PlayerEmbed = (function () {
   const realLyrics = document.getElementById('lyricsContent');
   const miniSettings = document.getElementById('miniBigLyricsSettings');
   const miniResume = document.getElementById('miniBigLyricsResume');
-  let browseTimer;
   function resumeMiniLyrics() {
-    clearTimeout(browseTimer);
     if (!embedLyrics) return;
     delete embedLyrics.dataset.followAfter;
     if (miniResume) miniResume.hidden = true;
@@ -11528,7 +11516,6 @@ const PlayerEmbed = (function () {
       if (typeof el.setUserScrolling === 'function') el.setUserScrolling(true);
       else el.isUserScrolling = true;
     }
-    clearTimeout(browseTimer);
   }
   miniSettings?.addEventListener('click', () => FullLyricsPlayer.openSettings());
   miniResume?.addEventListener('click', resumeMiniLyrics);
@@ -11595,7 +11582,9 @@ const PlayerEmbed = (function () {
           if (changed && Number(embedLyrics.dataset.followAfter || 0) <= Date.now()) manager.jumpAmToCurrentLine(false, true);
         } else if (!manager?.amActive) {
           const active = embedLyrics.querySelector('.lyrics-line.active');
-          if (active) embedLyrics.scrollTop = Utils.centeredLyricsTop(embedLyrics, active);
+          if (active && Number(embedLyrics.dataset.followAfter || 0) <= Date.now()) {
+            embedLyrics.scrollTop = Utils.centeredLyricsTop(embedLyrics, active);
+          }
         }
       });
     };
@@ -11659,7 +11648,6 @@ const PlayerEmbed = (function () {
     stage.toggleAttribute('data-dev-flat-lyrics', face !== 'eq' && embedLyrics?.hasAttribute('data-dev-big-lyrics'));
     if (face === 'queue' && typeof uqRender === 'function') uqRender();
     if (face === 'lyrics' && lyricsManager?.amEl?.parentElement === embedLyrics) {
-      lyricsManager._miniAmScroll = null;
       lyricsManager.handleTimeUpdate(true);
       lyricsManager.jumpAmToCurrentLine(false, true);
     }
