@@ -1912,23 +1912,89 @@ body #app[data-free-layout] #mainContent { overflow: auto !important; }
   position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; max-height: none;
   margin: 0; padding: 0; border: 0; box-sizing: border-box; overflow: hidden; background: transparent; color: var(--layout-ink, white);
 }
-#devLayoutCanvas::backdrop { background: #0003; }
+#devLayoutCanvas {
+  --editor-ink: var(--layout-ink, var(--text-primary));
+  --editor-muted: var(--layout-muted, var(--text-secondary));
+  --editor-edge: var(--layout-edge, var(--border));
+  --editor-solid: var(--layout-solid, var(--bg-secondary));
+  --editor-fill: var(--layout-focus, var(--accent));
+  font-family: inherit;
+}
+#devLayoutCanvas::backdrop { background: rgb(0 0 0 / .12); }
 #devLayoutCanvas .dev-piece {
-  display: grid; place-items: center; border: 1px dashed var(--layout-focus, #aba1ff);
-  border-radius: 8px; background: #14151c30; touch-action: none; cursor: grab;
-  font: 600 .85rem system-ui; color: white; user-select: none;
+  display: flex; align-items: flex-start; padding: 4px; overflow: hidden;
+  border: 1px dashed color-mix(in srgb, var(--editor-muted) 65%, transparent);
+  border-radius: 12px; background: transparent; color: var(--editor-ink);
+  touch-action: none; cursor: grab; user-select: none;
 }
-#devLayoutCanvas .dev-piece > span:first-child { background: #171821db; padding: 2px 5px; border-radius: 4px; }
-#devLayoutCanvas .dev-piece.selected { border-style: solid; outline: 1px solid var(--layout-focus, #aba1ff); z-index: 24 !important; }
-#devLayoutCanvas .dev-resize { position: absolute; right: 0; bottom: 0; width: 22px; height: 22px; text-align: right; cursor: nwse-resize; }
+#devLayoutCanvas .dev-piece:active { cursor: grabbing; }
+#devLayoutCanvas .dev-piece > span:first-child {
+  padding: 2px 8px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border-radius: 20px; background: var(--editor-solid); color: var(--editor-ink); font: inherit; font-size: .76rem;
+}
+#devLayoutCanvas .dev-piece.selected {
+  border: 2px solid var(--editor-fill); background: color-mix(in srgb, var(--editor-fill) 6%, transparent);
+  z-index: 24 !important;
+}
+#devLayoutCanvas .dev-piece.selected > span:first-child {
+  background: var(--layout-control, var(--accent)); color: var(--layout-control-ink, var(--accent-ink, white));
+}
+#devLayoutCanvas .dev-resize {
+  position: absolute; right: 0; bottom: 0; width: 26px; height: 26px; cursor: nwse-resize;
+}
+#devLayoutCanvas .dev-resize::after {
+  content: ""; position: absolute; right: 4px; bottom: 4px; width: 8px; height: 8px;
+  border: solid var(--editor-ink); border-width: 0 2px 2px 0; border-bottom-right-radius: 4px;
+}
 #devLayoutCanvas .dev-panel-tools {
-  position: fixed; z-index: 30; left: 50%; bottom: max(5px,env(safe-area-inset-bottom)); transform: translateX(-50%);
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px;
-  width: max-content; max-width: 96%; box-sizing: border-box; padding: 8px;
-  background: var(--layout-solid, #20232b); border-radius: 12px; box-shadow: 0 2px 16px #0006;
+  --editor-gutter: 12px;
+  position: fixed; z-index: 30; right: max(var(--editor-gutter), env(safe-area-inset-right)); bottom: max(var(--editor-gutter), env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; width: min(350px, calc(100% - 2 * var(--editor-gutter)));
+  max-height: calc(100dvh - 2 * var(--editor-gutter)); overflow: auto;
+  box-sizing: border-box; margin: 0; padding: 0; border: 1px solid var(--editor-edge); border-radius: 22px;
+  color: var(--editor-ink); background: linear-gradient(var(--editor-solid), var(--editor-solid)), #18181d; box-shadow: 0 8px 32px #0005;
 }
-#devLayoutCanvas .dev-panel-tools.at-top { top: max(5px,env(safe-area-inset-top)); bottom: auto; }
-#devLayoutCanvas select { font: inherit; max-width: 100%; }
+#devLayoutCanvas .dev-panel-tools.at-top { top: max(var(--editor-gutter), env(safe-area-inset-top)); bottom: auto; }
+#devLayoutCanvas[data-dragging] .dev-panel-tools { opacity: .12; pointer-events: none; }
+#devLayoutCanvas .dev-editor-header, #devLayoutCanvas .dev-editor-footer {
+  display: flex; align-items: center; gap: 6px; padding: 10px 12px;
+}
+#devLayoutCanvas .dev-editor-header h2 { margin: 0 auto 0 3px; font-size: 1.3rem; font-weight: 500; color: inherit; }
+#devLayoutCanvas .dev-editor-icon {
+  display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
+  border-radius: 50%; color: var(--editor-ink); background: var(--layout-inset-surface, var(--bg-tertiary)); border: 1px solid var(--editor-edge); cursor: pointer;
+}
+#devLayoutCanvas .dev-panel-tools.at-top [data-toolbar] svg,
+#devLayoutCanvas [data-collapse][aria-expanded=false] svg { transform: rotate(180deg); }
+#devLayoutCanvas .dev-editor-body { padding: 0 14px 12px; overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+#devLayoutCanvas .dev-editor-body[hidden] { display: none; }
+#devLayoutCanvas .dev-editor-tabs {
+  display: flex; gap: 3px; margin: 0 0 10px; padding: 3px; border-radius: 12px;
+  background: var(--layout-inset-surface, var(--bg-tertiary)); border: 1px solid var(--editor-edge);
+}
+#devLayoutCanvas .dev-editor-tabs label { position: relative; flex: 1; text-align: center; cursor: pointer; }
+#devLayoutCanvas .dev-editor-tabs span { display: block; border-radius: 9px; padding: 6px; color: var(--editor-muted); }
+#devLayoutCanvas .dev-editor-tabs input { position: absolute; opacity: 0; }
+#devLayoutCanvas .dev-editor-tabs input:checked + span { color: var(--editor-ink); background: var(--layout-active, var(--bg-hover)); }
+#devLayoutCanvas .dev-editor-tabs input:focus-visible + span { outline: 2px solid var(--editor-fill); }
+#devLayoutCanvas .dev-editor-body:has([value=elements]:checked) .dev-presets,
+#devLayoutCanvas .dev-editor-body:has([value=presets]:checked) .dev-elements { display: none; }
+#devLayoutCanvas .dev-editor-field { display: grid; gap: 4px; margin-bottom: 8px; color: var(--editor-muted); font-size: .82rem; }
+#devLayoutCanvas .dev-editor-field :is(select,input) {
+  min-width: 0; width: 100%; height: 36px; box-sizing: border-box; padding: 5px 9px;
+  font: inherit; font-size: .9rem; color: var(--editor-ink); background: var(--editor-solid); border: 1px solid var(--editor-edge); border-radius: 10px;
+}
+#devLayoutCanvas .dev-editor-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+#devLayoutCanvas .btn { padding: 6px 10px; font-size: .82rem; min-height: 34px; }
+#devLayoutCanvas .dev-snap { display: inline-flex; gap: 7px; align-items: center; min-height: 34px; font-size: .85rem; }
+#devLayoutCanvas .dev-snap input { accent-color: var(--editor-fill); }
+#devPanelHelp, #devLayoutCanvas output { margin: 0; color: var(--editor-muted); font-size: .78rem; }
+#devLayoutCanvas output:not(:empty) { padding: 0 14px 8px; }
+#devLayoutCanvas .dev-editor-footer { border-top: 1px solid var(--editor-edge); }
+#devLayoutCanvas [data-reset] { margin-right: auto; }
+@media (max-width: 600px) {
+  #devLayoutCanvas .dev-panel-tools { --editor-gutter: 6px; left: var(--editor-gutter); right: var(--editor-gutter); width: auto; max-height: 51dvh; }
+}
 /* Keep free layouts tied to the viewport, even across browser zoom and mobile breakpoints.
    Remove grid/flex positioning and scrolling from the otherwise empty player wrapper. */
 body:not(.full-lyrics-open):has(#app[data-free-layout]) { overflow: hidden !important; padding-bottom: 0 !important; }
@@ -1996,13 +2062,6 @@ body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-track[data-dev
 #devLayoutCanvas .dev-piece[hidden], #devLayoutRecovery[hidden] { display: none !important; }
 #devLayoutRecovery { position: fixed; right: 12px; bottom: 12px; z-index: 500; }
 body.full-lyrics-open #devLayoutRecovery { display: none !important; }
-#devLayoutCanvas .dev-panel-tools { max-height: 40dvh; overflow: auto; }
-#devLayoutCanvas .dev-preset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-#devLayoutCanvas .dev-preset-actions input { width: 140px; max-width: 100%; padding: 7px 9px; color: var(--text-primary); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; font: inherit; }
-#devLayoutCanvas .dev-snap { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; }
-#devLayoutCanvas[data-dragging] .dev-panel-tools { opacity: .15; pointer-events: none; }
-#devLayoutCanvas .dev-piece { overflow: visible; }
-#devLayoutCanvas output { font-size: .8rem; }
 /* Shared Big Lyrics settings are top-level dialogs so they work even while
    the fullscreen player is closed and inert. */
 #fullLyricsSettingsDialog [hidden], #fullLyricsSourcePicker [hidden],
@@ -4296,30 +4355,52 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
 
 <button id="devLayoutRecovery" class="btn secondary" type="button" hidden title="Edit layout (Ctrl+Shift+L)">Edit layout</button>
 <dialog id="devLayoutCanvas" aria-label="Edit app layout" aria-describedby="devPanelHelp">
-  <div class="dev-panel-tools">
-    <span id="devPanelHelp">Drag to move. Drag a corner to resize.</span>
-    <select data-preset aria-label="Layout preset">
-      <option value="">Custom layout</option><option value="default">Original layout</option>
-      <option value="left">Player on left</option><option value="right">Player on right</option>
-      <option value="lyrics">Lyrics focus</option><option value="minimal">Minimal player</option>
-      <option value="library">Library focus</option>
-    </select>
-    <div class="dev-preset-actions">
-      <input data-preset-name type="text" maxlength="60" placeholder="Preset name" aria-label="Custom preset name">
-      <button class="btn secondary" type="button" data-preset-save>Save preset</button>
-      <button class="btn secondary" type="button" data-preset-delete disabled>Delete preset</button>
+  <section class="dev-panel-tools app-dialog" aria-label="Layout controls">
+    <header class="dev-editor-header">
+      <h2>Layout editor</h2>
+      <button class="dev-editor-icon" type="button" data-toolbar aria-label="Move editor to top" title="Move editor to top">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16M12 20V8m-5 5 5-5 5 5"/></svg>
+      </button>
+      <button class="dev-editor-icon" type="button" data-collapse aria-expanded="true" aria-controls="devEditorBody" aria-label="Collapse controls" title="Collapse controls">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg>
+      </button>
+    </header>
+    <div class="dev-editor-body" id="devEditorBody">
+      <div class="dev-editor-tabs" role="radiogroup" aria-label="Layout tools">
+        <label><input type="radio" name="dev-editor-section" value="elements" checked><span>Elements</span></label>
+        <label><input type="radio" name="dev-editor-section" value="presets"><span>Presets</span></label>
+      </div>
+      <div class="dev-elements">
+        <label class="dev-editor-field">Selected element<select data-element title="Arrow keys move the selected element. Shift + arrows resize."></select></label>
+        <div class="dev-editor-actions">
+          <button class="btn secondary" type="button" data-recover-piece>Center</button>
+          <button class="btn secondary" type="button" data-front>Bring forward</button>
+          <button class="btn secondary" type="button" data-visibility>Hide</button>
+        </div>
+        <label class="dev-snap"><input type="checkbox" data-snap> Snap to edges</label>
+        <p id="devPanelHelp">Drag an element to move it. Drag its corner to resize.</p>
+      </div>
+      <div class="dev-presets">
+        <label class="dev-editor-field">Layout preset<select data-preset>
+          <option value="">Custom layout</option><option value="default">Original layout</option>
+          <option value="left">Player on left</option><option value="right">Player on right</option>
+          <option value="lyrics">Lyrics focus</option><option value="minimal">Minimal player</option>
+          <option value="library">Library focus</option>
+        </select></label>
+        <label class="dev-editor-field">Preset name<input data-preset-name type="text" maxlength="60"></label>
+        <div class="dev-editor-actions">
+          <button class="btn secondary" type="button" data-preset-save>Save preset</button>
+          <button class="btn secondary" type="button" data-preset-delete disabled>Delete preset</button>
+        </div>
+      </div>
     </div>
-    <select data-element aria-label="Select a layout element" title="Arrow keys move the selected element. Shift + arrows resize."></select>
-    <label class="dev-snap"><input type="checkbox" data-snap> Snap to edges</label>
-    <button class="btn secondary" type="button" data-recover-piece>Center element</button>
-    <button class="btn secondary" type="button" data-visibility>Remove element</button>
-    <button class="btn secondary" type="button" data-front>Bring forward</button>
-    <button class="btn secondary" type="button" data-toolbar>Move toolbar</button>
-    <button class="btn secondary" type="button" data-reset>Reset</button>
-    <button class="btn secondary" type="button" data-cancel>Cancel</button>
-    <button class="btn primary" type="button" data-save>Save</button>
     <output role="status"></output>
-  </div>
+    <footer class="dev-editor-footer">
+      <button class="btn secondary" type="button" data-reset>Reset</button>
+      <button class="btn secondary" type="button" data-cancel>Cancel</button>
+      <button class="btn primary" type="button" data-save>Save layout</button>
+    </footer>
+  </section>
 </dialog>
 <div class="app-dialog-overlay" id="settingsModal">
   <div class="app-dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">

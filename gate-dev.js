@@ -409,7 +409,7 @@ function setupLayoutEditor() {
       }
     }
     if (dialog.open) {
-      visibility.textContent = layout[selected].hidden ? "Add element" : "Remove element";
+      visibility.textContent = layout[selected].hidden ? "Show" : "Hide";
       dialog.querySelector("[data-front]").disabled = layout[selected].hidden;
     }
   }
@@ -451,7 +451,7 @@ function setupLayoutEditor() {
     name.textContent = label;
     const grip = document.createElement("span");
     grip.className = "dev-resize";
-    grip.textContent = "◢";
+    grip.setAttribute("aria-hidden","true");
     grip.title = "Resize " + label;
     handle.append(name,grip);
     handles[id] = handle;
@@ -537,7 +537,20 @@ function setupLayoutEditor() {
     draft[selected].z=parts.length-1;
     markEdited(); paint();
   };
-  dialog.querySelector("[data-toolbar]").onclick = () => toolbar.classList.toggle("at-top");
+  const moveToolbar = toolbar.querySelector("[data-toolbar]");
+  moveToolbar.onclick = () => {
+    const atTop = toolbar.classList.toggle("at-top");
+    moveToolbar.title = atTop ? "Move editor to bottom" : "Move editor to top";
+    moveToolbar.setAttribute("aria-label", moveToolbar.title);
+  };
+  const collapse = toolbar.querySelector("[data-collapse]");
+  const editorBody = toolbar.querySelector(".dev-editor-body");
+  collapse.onclick = () => {
+    editorBody.hidden = !editorBody.hidden;
+    collapse.setAttribute("aria-expanded", String(!editorBody.hidden));
+    collapse.title = editorBody.hidden ? "Expand controls" : "Collapse controls";
+    collapse.setAttribute("aria-label", collapse.title);
+  };
   dialog.querySelector("[data-reset]").onclick = () => { draft=measure(false); renderPresets("default"); presetName.value=""; reset=true; paint(); };
   dialog.querySelector("[data-cancel]").onclick = () => dialog.close();
   dialog.querySelector("[data-save]").onclick = () => {
