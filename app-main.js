@@ -1,6 +1,9 @@
 /* ===================== changelog.js ===================== */
-var version = "2";
+var version = "2.1";
 const CHANGELOG_DATA = {
+  "Release 2.1": [
+    "You can change your layout now, its in settings"
+  ],
   "Release 2": [
     `Redesigned THE WHOLE APP 👀`,
     `The app should be less laggy now..! (<(you can always turn on performance mode if its laggy)>)`,
@@ -3074,7 +3077,7 @@ isPlaying2 = false;
     }
     if (current) current.textContent = Utils.formatTime(currentSeconds);
     if (duration) duration.textContent = Utils.formatTime(audio.duration);
-    if (lyricsManager?.isOpen) lyricsManager.handleTimeUpdate();
+    if (lyricsManager?.isOpen && !lyricsManager.amEl?.hasAttribute('data-yl-mini-big')) lyricsManager.handleTimeUpdate(false);
   }
 
   static highlightCurrentTrack() {
@@ -7189,11 +7192,11 @@ class UnifiedLyricsManager {
         });
         document.addEventListener('wheel', event => {
             const host = event.target.closest?.('#lyricsContent, #fullLyricsContent, #playerEmbedLyricsContent');
-            if (host) host.dataset.followAfter = String(Date.now() + 6500);
+            if (host && !host.hasAttribute('data-dev-big-lyrics')) host.dataset.followAfter = String(Date.now() + 6500);
         }, { passive: true });
         document.addEventListener('touchmove', event => {
             const host = event.target.closest?.('#lyricsContent, #fullLyricsContent, #playerEmbedLyricsContent');
-            if (host) host.dataset.followAfter = String(Date.now() + 6500);
+            if (host && !host.hasAttribute('data-dev-big-lyrics')) host.dataset.followAfter = String(Date.now() + 6500);
         }, { passive: true });
         this.startLyricsSync();
         // keep the single <am-lyrics> in whichever lyrics view is actually visible
@@ -7205,6 +7208,7 @@ class UnifiedLyricsManager {
                 this.updateAmJump();
                 if (this.amEl?.parentElement?.id === 'fullLyricsContent') FullLyricsPlayer.syncEndingInfo();
             }
+            if (!FullLyricsPlayer.isOpen()) FullLyricsPlayer.updatePastLyrics();
         }, 400);
         // the sync loop idles while paused, so seeks (and the first frame after one) need their own nudge
         [audio, audio2].forEach(player => {
@@ -7892,7 +7896,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
               this.lyricsIdleTimer = setTimeout(loop, 250);
               return;
           }
-          this.handleTimeUpdate();
+          this.handleTimeUpdate(false);
           this.lyricsFrame = requestAnimationFrame(loop);
       };
       loop();
@@ -8137,10 +8141,13 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
           :host([data-yl-fullscreen]) .lyrics-container:not(.is-unsynced)::before {
             content: '';
             display: block;
-            height: var(--full-lyrics-edge-space, 50dvh);
+            height: var(--full-lyrics-start-space, var(--full-lyrics-edge-space, 50dvh));
             flex: none;
           }
           :host([data-yl-fullscreen]) .lyrics-line { letter-spacing: -.034em; }
+          :host([data-yl-mini-big]) .lyrics-container { overflow-y: auto !important; touch-action: pan-y; overscroll-behavior: contain; }
+          /* Avoid per-line blur rasterization; focus still dims inactive lines. */
+          :host([data-yl-mini-big]) .lyrics-container .lyrics-line { filter: none !important; }
           :host([data-yl-fullscreen]:not([data-yl-focus])) .lyrics-container .lyrics-line {
             filter: none !important;
           }
@@ -8440,6 +8447,12 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     }
     refreshAmBar() {
         if (typeof FullLyricsPlayer !== 'undefined') FullLyricsPlayer.syncSettingsLyrics();
+        const mini = document.getElementById('playerEmbedLyricsContent');
+        if (mini) {
+            mini.style.setProperty('--dev-mini-font-scale', this.amFontScale || 1);
+            mini.style.setProperty('--dev-mini-line-spacing', this.amSpacing || 1);
+            mini.toggleAttribute('data-dev-focus', !!this.amFocus);
+        }
         const bar = this.amBar;
         if (!bar) return;
         const v = (this.amOffsetMs || 0) / 1000;
@@ -8465,7 +8478,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         // Several lines can stay highlighted during a duet or an overlap.
         // Follow the same primary line as the renderer, including its lookahead.
         const primary = el.currentPrimaryActiveLine;
-        const full = el.parentElement?.id === 'fullLyricsContent';
+        const full = this.isBigAmHost(el.parentElement);
         if (full && el.footerElement?.classList.contains('active')) return null;
         if (primary && root.contains(primary) && primary.classList.contains('lyrics-line') &&
             !(full && primary.classList.contains('lyrics-footer'))) return primary;
@@ -8482,11 +8495,11 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     }
     amFollowMargin(height) {
         // The fullscreen edge fade visually clips lines before the physical edge.
-        return this.amEl?.parentElement?.id === 'fullLyricsContent' ? height * .08 : Math.min(8, height * .1);
+        return this.isBigAmHost() ? height * .08 : Math.min(8, height * .1);
     }
     amFollowBounds(container, line) {
         const view = container.getBoundingClientRect();
-        const full = this.amEl?.parentElement?.id === 'fullLyricsContent';
+        const full = this.isBigAmHost();
         const rectFor = el => {
             // The native spring can translate a line visually after scrollTop has
             // reached its destination. Use the settled geometry in fullscreen.
@@ -8524,9 +8537,10 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             !Utils.lyricsBoundsNeedScroll(view, bounds, margin)) return container.scrollTop;
 
         const height = container.clientHeight || view.height;
+        const embedded = this.amEl?.parentElement?.id === 'playerEmbedLyricsContent';
         let centered = Number.isFinite(line.offsetTop) && line.offsetHeight > 0
-            ? line.offsetTop + (line.offsetHeight - height) / 2
-            : Utils.centeredLyricsTop(container, line);
+            ? line.offsetTop + line.offsetHeight / 2 - height * (embedded ? .36 : .5)
+            : Utils.centeredLyricsTop(container, line) + (embedded ? height * .14 : 0);
         if (bounds.height <= view.height - margin * 2) {
             const min = container.scrollTop + bounds.bottom - view.bottom + margin;
             const max = container.scrollTop + bounds.top - view.top - margin;
@@ -8538,14 +8552,25 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     scrollAmLineIntoView(container, line, force = false) {
         const el = this.amEl;
         if (!el || !container || !line) return;
-        if (!force && (el.isUserScrolling || container.classList.contains('user-scrolling'))) return;
+        if (!force && (el.isUserScrolling || container.classList.contains('user-scrolling') || Number(el.parentElement?.dataset?.followAfter || 0) > Date.now())) return;
         if (force) {
+            if (el.parentElement) delete el.parentElement.dataset.followAfter;
             clearTimeout(el.userScrollTimeoutId);
             el.userScrollTimeoutId = undefined;
             if (typeof el.setUserScrolling === 'function') el.setUserScrolling(false);
             else { container.classList.remove('user-scrolling'); el.isUserScrolling = false; }
         }
-        const full = el.parentElement?.id === 'fullLyricsContent';
+        const full = this.isBigAmHost(el.parentElement);
+        if (el.dataset?.ylMiniBig !== undefined) {
+            // The native scroll pipeline is the only owner of the viewport.
+            // Resume is explicit; automatic follow must not interrupt browsing.
+            if (Number(el.parentElement.dataset.followAfter || 0)>Date.now() || el.isUserScrolling) return;
+            const top=this.getFullscreenAmScrollTop(container,line);
+            if (Math.abs(container.scrollTop-top)>1 && (force || !el.lineSprings?.size)) {
+                el.animateScrollYouLy(-top,force,undefined,line);
+            }
+            return;
+        }
         if (full && el._youtifyFullscreenScroll) {
             const top = this.getFullscreenAmScrollTop(container, line);
             if (Math.abs(container.scrollTop - top) > 1) el.scrollToActiveLineYouLy(line, true);
@@ -8567,6 +8592,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     updateAmJump() {
         const el = this.amEl, jump = this.amJump;
         if (!el || !el.isConnected) return;
+        if (el.dataset?.ylMiniBig !== undefined) return; // native follow already owns scrolling
         const full = el.parentElement?.id === 'fullLyricsContent' ? el.parentElement : null;
         if (full?.hidden) return;
         const container = el.shadowRoot?.querySelector('.lyrics-container');
@@ -8574,7 +8600,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const show = !el.cachedIsUnsynced && !!container && !!line && this.amLineNeedsScroll(container, line);
         const browsingFullscreen = full && line && el.isUserScrolling && !el.cachedIsUnsynced;
         jump?.classList.toggle('show', show || Boolean(browsingFullscreen));
-        if (show && Date.now() >= (this.amScrollUntil || 0) && !audio.paused && el.autoScroll !== false && !el.isLoading &&
+        if (show && Date.now() >= Number(el.parentElement?.dataset?.followAfter || 0) && Date.now() >= (this.amScrollUntil || 0) && !audio.paused && el.autoScroll !== false && !el.isLoading &&
             !el.isUserScrolling && !el.isClickSeeking && !el.isProgrammaticScroll &&
             !el.lineSprings?.size &&
             !container.classList.contains('user-scrolling')) {
@@ -8591,7 +8617,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     }
     applyAmFocus() {
         if (!this.amEl) return;
-        const plain = this.amEl.parentElement?.id === 'playerEmbedLyricsContent';
+        const plain = this.amEl.parentElement?.id === 'playerEmbedLyricsContent' && !this.isBigAmHost();
         this.amEl.toggleAttribute('data-yl-focus', !!this.amFocus && !plain);
         this.amEl.toggleAttribute('data-yl-fade', !!this.amFade && !plain);
     }
@@ -8985,7 +9011,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             const container = root?.querySelector('.lyrics-container');
             if (!container) return;
             const line = this.getAmCurrentLine();
-            const fullscreen = el.parentElement?.id === 'fullLyricsContent';
+            const fullscreen = this.isBigAmHost(el.parentElement);
             // Layout changes can retarget a running fullscreen spring after reflow.
             if (!force && !(fullscreen && layoutChanged) &&
                 (el.lineSprings?.size || (!fullscreen && el.isProgrammaticScroll))) return;
@@ -8994,7 +9020,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
                 this.scrollAmLineIntoView(container, line, force && firstSnap); firstSnap = false;
             }
         };
-        if (el.parentElement?.id === 'fullLyricsContent') {
+        if (this.isBigAmHost(el.parentElement)) {
             requestAnimationFrame(snap);
             return;
         }
@@ -9003,17 +9029,23 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         setTimeout(snap, 150);
         setTimeout(snap, 400);
     }
+    isBigAmHost(host = this.amEl?.parentElement) {
+        return host?.id === 'fullLyricsContent' || (host?.id === 'playerEmbedLyricsContent' && host.hasAttribute('data-dev-big-lyrics'));
+    }
     styleAmForHost(host) {
-        const fullScreen = host.id === 'fullLyricsContent';
+        const fullScreen = this.isBigAmHost(host);
         const embedded = host.id === 'playerEmbedLyricsContent';
         const baseSize = fullScreen ? 'var(--full-lyrics-size, 34px)' : embedded ? '17px' : '20px';
-        const plainPanel = embedded;
+        const plainPanel = embedded && !fullScreen;
         const size = `calc(${baseSize} * ${plainPanel ? 1 : (this.amFontScale || 1)})`;
         const spacing = `calc(${fullScreen ? 'clamp(12 * var(--full-lyrics-unit, 1px), 2.5dvh, 26 * var(--full-lyrics-unit, 1px))' : '10px'} * ${plainPanel ? 1 : (this.amSpacing || 1)})`;
         const style = this.amEl.style;
         this.amEl.toggleAttribute('data-yl-fullscreen', fullScreen);
+        this.amEl.toggleAttribute('data-yl-mini-big', fullScreen && embedded);
+        this.amEl.autoScroll = !(fullScreen && embedded && Number(host.dataset.followAfter || 0)>Date.now());
+        this._miniNativeTarget = null;
         const ink = fullScreen ? 'var(--full-lyrics-ink, #fff)' : 'var(--text-primary, #ffffff)';
-        const muted = fullScreen ? 'color-mix(in srgb, var(--full-lyrics-ink, #fff) 40%, transparent)' : 'var(--text-secondary, #a0a0a0)';
+        const muted = fullScreen ? (embedded ? 'color-mix(in srgb, var(--full-lyrics-ink, #fff) 68%, transparent)' : 'color-mix(in srgb, var(--full-lyrics-ink, #fff) 40%, transparent)') : 'var(--text-secondary, #a0a0a0)';
         this.amEl.fontFamily = fullScreen ? 'inherit' :
             getComputedStyle(host).fontFamily || getComputedStyle(document.body).fontFamily || 'inherit';
         // Keep the word-wipe contrast explicit: pending words use muted text,
@@ -9044,13 +9076,36 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         // am-lyrics 1.8.7 sends lyric, gap, and footer motion through this method.
         // Keep one scroll engine so the footer can't compete with the active line.
         el.animateScrollYouLy = (offset, force, duration, line) => {
-            if (el.parentElement?.id !== 'fullLyricsContent' || this.amEl !== el) {
+            if (!this.isBigAmHost(el.parentElement) || this.amEl !== el) {
                 return animate(offset, force, duration, line);
             }
             const container = el.lyricsContainer;
             if (!container?.clientHeight) {
                 el.pendingLayoutOffsets?.clear();
                 return;
+            }
+            // The previous override returned before the native engine could
+            // consume pendingLayoutOffsets. That leaves layout work queued
+            // indefinitely and repeatedly invokes the scroll path.
+            if (el.dataset?.ylMiniBig !== undefined) {
+                const browsing = Number(el.parentElement.dataset.followAfter || 0) > Date.now() || el.isUserScrolling;
+                const pending = el.pendingLayoutOffsets?.size || 0;
+                const validLine = line && !line.classList.contains('lyrics-footer') && !el.footerElement?.classList.contains('active');
+                if (browsing || !validLine) {
+                    el.pendingLayoutOffsets?.clear();
+                    return;
+                }
+                const last = this._miniNativeTarget;
+                // Skip duplicate geometry reads while an existing native spring
+                // already targets this line. A changed layout must still flush.
+                if (!pending && last?.el === el && last.line === line && el.lineSprings?.size) return;
+                const top = this.getFullscreenAmScrollTop(container, line);
+                if (!pending && last?.el === el && last.line === line &&
+                    Math.abs(last.top-top)<1 && Math.abs(container.scrollTop-top)<1) return;
+                this._miniNativeTarget = {el,line,top};
+                // Let the original renderer consume its offsets and run its
+                // native staggered line animations. No competing smooth scroll.
+                return animate(-top, force, duration, line);
             }
             const follow = line && !el.isUserScrolling && !line.classList.contains('lyrics-footer') &&
                 !el.footerElement?.classList.contains('active');
@@ -9068,6 +9123,9 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         this._lastAmT = null;
         this.amWordTimingStates = new WeakMap();
         this.amWordTimingScope = null;
+        this._miniNativeTarget = null;
+        this._miniClock = null;
+        this._miniWordClock = null;
         clearTimeout(this.amBarTimer);
         this.amScrollUntil = 0;
         this.amLoop = null;
@@ -9079,11 +9137,17 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         if (wasConnected) {
             const host = el.parentElement;
             el.remove();
-            if (host) { host.textContent = ''; host.scrollTop = 0; delete host.dataset.followAfter; }
+            if (host) {
+                host.textContent = ''; host.scrollTop = 0; delete host.dataset.followAfter;
+                if (host.id === 'playerEmbedLyricsContent') {
+                    const resume = document.getElementById('miniBigLyricsResume');
+                    if (resume) resume.hidden = true;
+                }
+            }
         }
     }
 
-    syncAmWordTiming(mediaTimeMs) {
+    syncAmWordTiming(mediaTimeMs, force = false) {
         const el = this.amEl;
         // The pinned am-lyrics 1.8.7 renderer starts word effects on the browser
         // timeline at 1x. Its WeakMaps distinguish media-timed effects from UI
@@ -9095,14 +9159,24 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const rate = audio.paused || audio.ended ? 0 : Number.isFinite(speed) && speed > 0 ? speed : 1;
         const states = this.amWordTimingStates ||= new WeakMap();
         const fullscreen = el.parentElement?.id === 'fullLyricsContent';
-        const scoped = fullscreen && Array.isArray(el.activeLineIndices) && typeof el._getLineElement === 'function';
+        const mini = el.dataset?.ylMiniBig !== undefined;
+        const indexed = Array.isArray(el.activeLineIndices) && typeof el._getLineElement === 'function';
+        const scoped = mini || (fullscreen && indexed);
+        // Word animations run on the browser clock between timing corrections.
+        if (mini) {
+            const now = performance.now(), last = this._miniWordClock;
+            if (!force && last?.el === el && last.rate === rate && now - last.at < 80 &&
+                Math.abs(mediaTimeMs - last.media - (now - last.at) * rate) < 180) return;
+            this._miniWordClock = {el,rate,at:now,media:mediaTimeMs};
+        }
         let scope = this.amWordTimingScope;
         let animations;
         if (scoped) {
             if (scope?.el !== el || scope.container !== container || scope.lines !== el.cachedLineArray) {
                 scope = this.amWordTimingScope = { el, container, lines: el.cachedLineArray, running: new Set() };
             }
-            const active = new Set(el.activeLineIndices.map(index => el._getLineElement(index)));
+            const active = new Set(indexed ? el.activeLineIndices.map(index => el._getLineElement(index)) : container.querySelectorAll('.lyrics-line.active'));
+            if (mini && el.currentPrimaryActiveLine) active.add(el.currentPrimaryActiveLine);
             for (const line of el.preActiveLineElements ?? []) active.add(line);
             animations = new Set(scope.running);
             for (const line of active) {
@@ -9144,13 +9218,22 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         }
     }
 
-    handleTimeUpdate() {
+    handleTimeUpdate(force = true) {
         const seconds = this.getLyricsPlaybackSeconds();
         const off = this.hasSyncedLyrics() ? (this.amOffsetMs || 0) : 0;
         const el = this.amEl;
-        const lyricsHidden = el?.parentElement?.id === 'fullLyricsContent' && el.parentElement.hidden;
+        const mini = el?.dataset?.ylMiniBig !== undefined;
+        const stage = mini ? el.parentElement?.closest('#playerEmbedStage') : null;
+        const lyricsHidden = (el?.parentElement?.id === 'fullLyricsContent' && el.parentElement.hidden) ||
+            (mini && (stage?.classList.contains('flipped') || stage?.classList.contains('show-queue') || stage?.closest('[data-dev-removed]')));
         if (this.amActive && el?.isConnected && !lyricsHidden) {
             const t = Math.max(0, Math.round(seconds * 1000 - off));
+            // Coalesce the player progress loop and lyric RAF into one mini clock.
+            if (mini && !force) {
+                const now = performance.now(), last = this._miniClock;
+                if (last?.el === el && now - last.at < 30) return;
+                this._miniClock = {el,at:now};
+            }
             if (t !== this._lastAmT) {
                 const wasOnFullscreenFooter = el.parentElement?.id === 'fullLyricsContent' &&
                     el.footerElement?.classList.contains('active');
@@ -9159,7 +9242,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
                 // The renderer checks its footer before clearing it on a backwards seek.
                 if (wasOnFullscreenFooter && !el.footerElement?.classList.contains('active')) this.jumpAmToCurrentLine();
             }
-            this.syncAmWordTiming(t);
+            this.syncAmWordTiming(t, force);
         }
         if (this.amLoop && this.currentSource === 'amlyrics' && !audio.paused) {
             const lms = seconds * 1000 - off;
@@ -9994,6 +10077,8 @@ function createLyricsBackground(canvas, isMotionEnabled) {
   let needsPaint = true;
   let sizeDirty = true;
   let lastPaint = null;
+  const miniHost = document.getElementById('playerEmbedLyricsContent');
+  let largeMiniBackdrop = false;
   let performanceMode = document.body.classList.contains('performance-mode');
   let motionEnabled = isMotionEnabled();
   let phase = 0, level = .35, playingAmount = 0, analysisAmount = 0;
@@ -10046,7 +10131,14 @@ function createLyricsBackground(canvas, isMotionEnabled) {
     const animate = shouldAnimate();
     if (!image && !hasImage) return;
     // Allow for fractional display refresh intervals when capping background draws.
-    const frameRate = performanceMode ? 15 : 30;
+    // Budget the soft background separately from the native word animations.
+    const largeMini = animate && !document.body.classList.contains('full-lyrics-open') &&
+      miniHost?.hasAttribute('data-dev-big-lyrics') && !miniHost.closest('[data-dev-removed]');
+    if (largeMiniBackdrop !== largeMini) {
+      largeMiniBackdrop = largeMini;
+      sizeDirty = true;
+    }
+    const frameRate = performanceMode ? 15 : largeMini ? 20 : 30;
     if (animate && !needsPaint && lastPaint !== null && now - lastPaint < 1000 / frameRate - .75) {
       schedule();
       return;
@@ -10057,8 +10149,8 @@ function createLyricsBackground(canvas, isMotionEnabled) {
         const width = canvas.clientWidth, height = canvas.clientHeight;
         if (!width || !height) return;
         // The soft color field stays readable at a lower render resolution.
-        const maxWidth = performanceMode ? 320 : 1280;
-        const maxHeight = performanceMode ? 200 : 800;
+        const maxWidth = performanceMode ? 320 : largeMini ? 512 : 1280;
+        const maxHeight = performanceMode ? 200 : largeMini ? 320 : 800;
         const scale = Math.min(window.devicePixelRatio || 1, maxWidth / width, maxHeight / height);
         const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
         if (canvas.width !== w || canvas.height !== h) {
@@ -10325,7 +10417,9 @@ const FullLyricsPlayer = (() => {
 
   function openSettings() {
     const dialog = $('fullLyricsSettingsDialog');
-    if (!opened || !dialog || dialog.open || $('fullLyricsSourcePicker')?.open) return;
+    const mini = !opened && $('playerEmbedLyricsContent')?.hasAttribute('data-dev-big-lyrics') && !!$('playerEmbedLyricsContent')?.getClientRects().length;
+    if ((!opened && !mini) || !dialog || dialog.open || $('fullLyricsSourcePicker')?.open) return;
+    dialog.toggleAttribute('data-mini-settings', mini);
     const overlay = $('fullLyricsPlayer');
     const settings = $('fullLyricsSettingsOptions');
     const { elements } = settings;
@@ -10343,9 +10437,11 @@ const FullLyricsPlayer = (() => {
     const { elements } = settings;
     const track = queue[currentTrackIndex];
     const { amEl, amTrackKey, amActive, amOffsetMs, amFontScale, amSpacing, amFocus, parsedLines } = lyricsManager;
-    const hasLyrics = !!(amActive && amEl?.parentElement?.id === 'fullLyricsContent' && parsedLines?.length &&
+    const hasLyrics = !!(amActive && lyricsManager.isBigAmHost(amEl?.parentElement) && parsedLines?.length &&
       track && amTrackKey === lyricsManager.getLyricsTrackId(track));
     const synced = hasLyrics && !amEl.cachedIsUnsynced;
+    const source = $('miniBigLyricsSource');
+    if (source) { source.hidden = !hasLyrics; source.disabled = !!lyricsManager.isFetching; }
     const offset = hasLyrics ? (amOffsetMs || 0) / 1000 : 0;
     const font = amFontScale || 1;
     $('fullLyricsSettingsFont').value = Math.round(font * 100) + '%';
@@ -10426,8 +10522,8 @@ const FullLyricsPlayer = (() => {
     const dialog = $('fullLyricsSourcePicker');
     const el = lyricsManager?.amEl;
     const track = queue[currentTrackIndex];
-    if (!opened || !dialog || dialog.open || $('fullLyricsSettingsDialog')?.open || !track || !el?.lyrics?.length || el.isLoading ||
-        lyricsManager.isFetching || el.parentElement?.id !== 'fullLyricsContent') return;
+    if (!dialog || dialog.open || $('fullLyricsSettingsDialog')?.open || !track || !el?.lyrics?.length || el.isLoading ||
+        lyricsManager.isFetching || !lyricsManager.isBigAmHost(el.parentElement) || !el.parentElement?.getClientRects().length) return;
     const state = sourcePicker = { el, track, loading: !el.hasFetchedAllProviders };
     renderSourcePicker(state);
     dialog.showModal();
@@ -10495,9 +10591,10 @@ const FullLyricsPlayer = (() => {
   }
 
   function updatePastLyrics() {
-    if (!opened) return false;
-    const pane = $('fullLyricsContent');
-    const am = pane?.querySelector('am-lyrics');
+    const mini = $('playerEmbedLyricsContent');
+    const pane = opened ? $('fullLyricsContent') : mini?.hasAttribute('data-dev-big-lyrics') && mini.getClientRects().length ? mini : null;
+    if (!pane) { clearPastLyrics(); return false; }
+    const am = pane.querySelector('am-lyrics');
     const root = am ? am.shadowRoot : pane;
     const track = queue[currentTrackIndex];
     const data = am ? am.lyrics : lyricsManager?.parsedLines;
@@ -10578,9 +10675,10 @@ const FullLyricsPlayer = (() => {
   function setHidePastLyrics(enabled) {
     hidePastLyrics = !!enabled;
     $('fullLyricsPlayer')?.toggleAttribute('data-hide-past-lyrics', hidePastLyrics);
+    $('playerEmbedLyricsContent')?.toggleAttribute('data-hide-past-lyrics', hidePastLyrics);
     try { localStorage.setItem('youtify_fullscreen_hide_past_lyrics', hidePastLyrics ? '1' : '0'); } catch {}
     if (!hidePastLyrics) clearPastLyrics();
-    syncEndingInfo();
+    if (opened) syncEndingInfo(); else updatePastLyrics();
   }
 
   function renderQueue() {
@@ -11284,6 +11382,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const settingsDialog = document.getElementById('fullLyricsSettingsDialog');
   document.getElementById('fullLyricsSettingsButton')?.addEventListener('click', FullLyricsPlayer.openSettings);
+  document.getElementById('miniBigLyricsSource')?.addEventListener('click', () => { settingsDialog?.close(); FullLyricsPlayer.openSourcePicker(); });
   document.getElementById('fullLyricsSettingsClose')?.addEventListener('click', () => settingsDialog?.close());
   const settingsOptions = document.getElementById('fullLyricsSettingsOptions');
   settingsDialog?.querySelector('.full-lyrics-settings-links')?.addEventListener('click', event => {
@@ -11386,9 +11485,117 @@ const PlayerEmbed = (function () {
   const stage = document.getElementById('playerEmbedStage');
   const embedLyrics = document.getElementById('playerEmbedLyricsContent');
   const realLyrics = document.getElementById('lyricsContent');
+  const miniSettings = document.getElementById('miniBigLyricsSettings');
+  const miniResume = document.getElementById('miniBigLyricsResume');
+  function resumeMiniLyrics() {
+    if (!embedLyrics) return;
+    delete embedLyrics.dataset.followAfter;
+    if (miniResume) miniResume.hidden = true;
+    const el = lyricsManager?.amEl;
+    if (el?.parentElement === embedLyrics) {
+      el.autoScroll = true;
+      lyricsManager._miniNativeTarget = null;
+      clearTimeout(el.userScrollTimeoutId);
+      if (typeof el.setUserScrolling === 'function') el.setUserScrolling(false);
+      else { el.isUserScrolling = false; el.shadowRoot?.querySelector('.lyrics-container')?.classList.remove('user-scrolling'); }
+      lyricsManager.jumpAmToCurrentLine(true);
+    } else {
+      const line = embedLyrics.querySelector('.lyrics-line.active');
+      if (line) embedLyrics.scrollTo({top:Utils.centeredLyricsTop(embedLyrics,line),behavior:'smooth'});
+    }
+  }
+  function pauseMiniFollow(event) {
+    if (!embedLyrics?.hasAttribute('data-dev-big-lyrics')) return;
+    if (event.type === 'wheel' && event.ctrlKey) return;
+    const el = lyricsManager?.amEl;
+    embedLyrics.dataset.followAfter = String(Number.MAX_SAFE_INTEGER);
+    if (miniResume) miniResume.hidden = false;
+    if (el?.parentElement === embedLyrics && !el.cachedIsUnsynced) {
+      if (el.autoScroll !== false) el.cancelLineScrollAnimation?.();
+      el.pendingLayoutOffsets?.clear();
+      clearTimeout(el.userScrollTimeoutId);
+      el.userScrollTimeoutId = undefined;
+      el.autoScroll = false;
+      if (typeof el.setUserScrolling === 'function') el.setUserScrolling(true);
+      else el.isUserScrolling = true;
+    }
+  }
+  miniSettings?.addEventListener('click', () => FullLyricsPlayer.openSettings());
+  miniResume?.addEventListener('click', resumeMiniLyrics);
+  embedLyrics?.addEventListener('wheel', event => {
+    if (!embedLyrics.hasAttribute('data-dev-big-lyrics') || event.ctrlKey) return;
+    pauseMiniFollow(event);
+    const el = lyricsManager?.amEl;
+    const container = el?.parentElement === embedLyrics && el.shadowRoot?.querySelector('.lyrics-container');
+    if (!container || container.scrollHeight <= container.clientHeight) return;
+    // Route the wheel to the actual shadow-DOM scroller instead of letting
+    // the fullscreen spring or the outer panel consume the wheel event.
+    event.preventDefault();
+    event.stopPropagation();
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? container.clientHeight : 1;
+    container.scrollTop += event.deltaY * unit;
+  }, {capture:true,passive:false});
+  embedLyrics?.addEventListener('touchmove', pauseMiniFollow, {capture:true,passive:true});
+  embedLyrics?.addEventListener('keydown', event => { if (['ArrowUp','ArrowDown','PageUp','PageDown','Home','End'].includes(event.key)) pauseMiniFollow(event); });
 
   function isEmbedActive() {
     return !!embedEl && getComputedStyle(embedEl).display !== 'none';
+  }
+
+  // Reuse the single shared renderer; change its presentation rather than
+  // mounting or fetching a second copy of the lyrics.
+  if (embedLyrics && typeof ResizeObserver === 'function') {
+    let previous = false, previousSize = '';
+    let frame = 0;
+    const resizeLyrics = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const w = embedLyrics.clientWidth, h = embedLyrics.clientHeight;
+        if (!w || !h) return;
+        // Normalize against a reference viewport. Browser zoom changes all CSS
+        // pixel dimensions together, whereas dragging changes the panel's share.
+        const viewW = document.documentElement.clientWidth || innerWidth;
+        const viewH = document.documentElement.clientHeight || innerHeight;
+        const scale = Math.max(.1, Math.min(viewW / 1366, viewH / 768));
+        const custom = document.getElementById('app')?.hasAttribute('data-free-layout');
+        const panel = embedEl.getBoundingClientRect();
+        const refW = panel.width / scale, refH = panel.height / scale;
+        const large = !!custom && (previous ? refW >= 340 && refH >= 270 : refW >= 360 && refH >= 300);
+        const size = w + 'x' + h + ':' + scale;
+        if (large === previous && (!large || size === previousSize)) return;
+        const changed = large !== previous;
+        previous = large; previousSize = size;
+        embedLyrics.toggleAttribute('data-dev-big-lyrics', large);
+        if (miniSettings) miniSettings.hidden = !large;
+        if (!large && changed) resumeMiniLyrics();
+        stage?.toggleAttribute('data-dev-flat-lyrics', large && !stage.classList.contains('flipped'));
+        if (large) {
+          embedLyrics.style.setProperty('--full-lyrics-size', Math.max(22 * scale, Math.min(40 * scale, w * .068, h * .105)) + 'px');
+          embedLyrics.style.setProperty('--full-lyrics-start-space', Math.min(h * .08, 24 * scale) + 'px');
+          embedLyrics.style.setProperty('--full-lyrics-edge-space', Math.round(h * .64) + 'px');
+          embedLyrics.style.setProperty('--full-lyrics-unit', Math.max(.5, Math.min(2, scale)) + 'px');
+        } else {
+          for (const prop of ['--full-lyrics-size','--full-lyrics-start-space','--full-lyrics-edge-space','--full-lyrics-unit']) embedLyrics.style.removeProperty(prop);
+        }
+        const manager = lyricsManager;
+        if (manager?.amEl?.parentElement === embedLyrics) {
+          manager.styleAmForHost(embedLyrics);
+          if (changed) manager.applyAmFocus();
+          manager.refreshAmBar();
+          if (changed && Number(embedLyrics.dataset.followAfter || 0) <= Date.now()) manager.jumpAmToCurrentLine(false, true);
+        } else if (!manager?.amActive) {
+          const active = embedLyrics.querySelector('.lyrics-line.active');
+          if (active && Number(embedLyrics.dataset.followAfter || 0) <= Date.now()) {
+            embedLyrics.scrollTop = Utils.centeredLyricsTop(embedLyrics, active);
+          }
+        }
+      });
+    };
+    // The outer card is the sizing authority. Observing the animated lyrics
+    // content itself can feed its own style updates back into the observer.
+    new ResizeObserver(resizeLyrics).observe(embedEl);
+    window.addEventListener('resize', resizeLyrics);
+    new MutationObserver(resizeLyrics).observe(document.getElementById('app'), {attributes:true, attributeFilter:['data-free-layout']});
   }
 
   // --- Live lyrics mirroring -------------------------------------------
@@ -11441,7 +11648,12 @@ const PlayerEmbed = (function () {
     document.getElementById('uqBtn')?.classList.toggle('active', face === 'queue');
     stage.classList.toggle('flipped', face === 'eq');
     stage.classList.toggle('show-queue', face === 'queue');
+    stage.toggleAttribute('data-dev-flat-lyrics', face !== 'eq' && embedLyrics?.hasAttribute('data-dev-big-lyrics'));
     if (face === 'queue' && typeof uqRender === 'function') uqRender();
+    if (face === 'lyrics' && lyricsManager?.amEl?.parentElement === embedLyrics) {
+      lyricsManager.handleTimeUpdate(true);
+      lyricsManager.jumpAmToCurrentLine(false, true);
+    }
   }
   // Clicking Queue again goes back to lyrics.
   function toggleQueue() { showFace(currentFace === 'queue' ? 'lyrics' : 'queue'); }

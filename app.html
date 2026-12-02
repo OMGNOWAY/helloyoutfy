@@ -1806,7 +1806,7 @@ body.big-lyrics-layout #player :is(#progressBar, .player-right .volume-slider).i
 
 /* The main player declares display with !important on desktop. Hide the
    entire normal UI here while keeping the shared backdrop and fullscreen view. */
-body.big-lyrics-layout.full-lyrics-open #app :is(#sidebar, #mainContent, #player, #lyricsPanel, #effectsPanel, #ycWorkspace, #ycPanel) {
+body.full-lyrics-open:is(.big-lyrics-layout, :has(#app[data-free-layout])) #app :is(#sidebar, #mainContent, #player, #lyricsPanel, #effectsPanel, #ycWorkspace, #ycPanel) {
   display: none !important;
 }
 
@@ -1876,6 +1876,244 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
     animation-duration: .01ms !important;
   }
 }
+/* Apply custom bounds only while a saved layout or preview is active. */
+body:has(#devLayoutCanvas) #app[data-dev-panels] :is(#player, #mainContent, #ycWorkspace) {
+  position: fixed !important;
+  inset: var(--pane-y) auto auto var(--pane-x) !important;
+  width: var(--pane-w) !important; height: var(--pane-h) !important;
+  max-width: none !important; max-height: none !important;
+  min-width: 0 !important; min-height: 0 !important;
+  margin: 0 !important; box-sizing: border-box; transform: none !important;
+}
+body:has(#devLayoutCanvas) #app[data-dev-panels] :is(#player, #mainContent) { overflow: auto !important; }
+/* Keep the original player ancestry for playback handlers and themes.
+   In a free layout only its individual parts generate positioned boxes. */
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] #player,
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] #player .player-track {
+  display: contents !important;
+  transform: none !important; filter: none !important; backdrop-filter: none !important;
+  contain: none !important;
+}
+body:has(#devLayoutCanvas) #app[data-free-layout] :is(#player [data-layout-piece], #sidebar, #mainContent, #ycWorkspace),
+body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-track:has(#playerImg[style*="display: none"])::before,
+#devLayoutCanvas .dev-piece {
+  position: absolute !important;
+  inset: var(--piece-y) auto auto var(--piece-x) !important;
+  width: var(--piece-w) !important; height: var(--piece-h) !important;
+  max-width: none !important; max-height: none !important; min-width: 0 !important; min-height: 0 !important;
+  transform: none !important; transition: none !important; margin: 0 !important; box-sizing: border-box;
+  z-index: calc(10 + var(--piece-z)) !important;
+}
+/* Match native album artwork cropping in the draggable layout. */
+body #app[data-free-layout] #player #playerImg { object-fit: cover; object-position: center; }
+body #app[data-free-layout] #player #playerEmbed { display: flex !important; }
+body #app[data-free-layout] #mainContent { overflow: auto !important; }
+#devLayoutCanvas {
+  position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; box-sizing: border-box; overflow: hidden; background: transparent; color: var(--layout-ink, white);
+}
+#devLayoutCanvas {
+  --editor-ink: var(--layout-ink, var(--text-primary));
+  --editor-muted: var(--layout-muted, var(--text-secondary));
+  --editor-edge: var(--layout-edge, var(--border));
+  --editor-solid: var(--layout-solid, var(--bg-secondary));
+  --editor-fill: var(--layout-focus, var(--accent));
+  font-family: inherit;
+}
+#devLayoutCanvas::backdrop { background: rgb(0 0 0 / .12); }
+#devLayoutCanvas .dev-piece {
+  display: flex; align-items: flex-start; padding: 4px; overflow: hidden;
+  border: 1px dashed color-mix(in srgb, var(--editor-muted) 65%, transparent);
+  border-radius: 12px; background: transparent; color: var(--editor-ink);
+  touch-action: none; cursor: grab; user-select: none;
+}
+#devLayoutCanvas .dev-piece:active { cursor: grabbing; }
+#devLayoutCanvas .dev-piece > span:first-child {
+  padding: 2px 8px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border-radius: 20px; background: var(--editor-solid); color: var(--editor-ink); font: inherit; font-size: .76rem;
+}
+#devLayoutCanvas .dev-piece.selected {
+  border: 2px solid var(--editor-fill); background: color-mix(in srgb, var(--editor-fill) 6%, transparent);
+  z-index: 24 !important;
+}
+#devLayoutCanvas .dev-piece.selected > span:first-child {
+  background: var(--layout-control, var(--accent)); color: var(--layout-control-ink, var(--accent-ink, white));
+}
+#devLayoutCanvas .dev-resize {
+  position: absolute; right: 0; bottom: 0; width: 26px; height: 26px; cursor: nwse-resize;
+}
+#devLayoutCanvas .dev-resize::after {
+  content: ""; position: absolute; right: 4px; bottom: 4px; width: 8px; height: 8px;
+  border: solid var(--editor-ink); border-width: 0 2px 2px 0; border-bottom-right-radius: 4px;
+}
+#devLayoutCanvas .dev-panel-tools {
+  --editor-gutter: 12px;
+  position: fixed; z-index: 30; right: max(var(--editor-gutter), env(safe-area-inset-right)); bottom: max(var(--editor-gutter), env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; width: min(350px, calc(100% - 2 * var(--editor-gutter)));
+  max-height: calc(100dvh - 2 * var(--editor-gutter)); overflow: auto;
+  box-sizing: border-box; margin: 0; padding: 0; border: 1px solid var(--editor-edge); border-radius: 22px;
+  color: var(--editor-ink); background: linear-gradient(var(--editor-solid), var(--editor-solid)), #18181d; box-shadow: 0 8px 32px #0005;
+}
+#devLayoutCanvas .dev-panel-tools.at-top { top: max(var(--editor-gutter), env(safe-area-inset-top)); bottom: auto; }
+#devLayoutCanvas[data-dragging] .dev-panel-tools { opacity: .12; pointer-events: none; }
+#devLayoutCanvas .dev-editor-header, #devLayoutCanvas .dev-editor-footer {
+  display: flex; align-items: center; gap: 6px; padding: 10px 12px;
+}
+#devLayoutCanvas .dev-editor-header h2 { margin: 0 auto 0 3px; font-size: 1.3rem; font-weight: 500; color: inherit; }
+#devLayoutCanvas .dev-editor-icon {
+  display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
+  border-radius: 50%; color: var(--editor-ink); background: var(--layout-inset-surface, var(--bg-tertiary)); border: 1px solid var(--editor-edge); cursor: pointer;
+}
+#devLayoutCanvas .dev-panel-tools.at-top [data-toolbar] svg,
+#devLayoutCanvas [data-collapse][aria-expanded=false] svg { transform: rotate(180deg); }
+#devLayoutCanvas .dev-editor-body { padding: 0 14px 12px; overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+#devLayoutCanvas .dev-editor-body[hidden] { display: none; }
+#devLayoutCanvas .dev-editor-tabs {
+  display: flex; gap: 3px; margin: 0 0 10px; padding: 3px; border-radius: 12px;
+  background: var(--layout-inset-surface, var(--bg-tertiary)); border: 1px solid var(--editor-edge);
+}
+#devLayoutCanvas .dev-editor-tabs label { position: relative; flex: 1; text-align: center; cursor: pointer; }
+#devLayoutCanvas .dev-editor-tabs span { display: block; border-radius: 9px; padding: 6px; color: var(--editor-muted); }
+#devLayoutCanvas .dev-editor-tabs input { position: absolute; opacity: 0; }
+#devLayoutCanvas .dev-editor-tabs input:checked + span { color: var(--editor-ink); background: var(--layout-active, var(--bg-hover)); }
+#devLayoutCanvas .dev-editor-tabs input:focus-visible + span { outline: 2px solid var(--editor-fill); }
+#devLayoutCanvas .dev-editor-body:has([value=elements]:checked) .dev-presets,
+#devLayoutCanvas .dev-editor-body:has([value=presets]:checked) .dev-elements { display: none; }
+#devLayoutCanvas .dev-editor-field { display: grid; gap: 4px; margin-bottom: 8px; color: var(--editor-muted); font-size: .82rem; }
+#devLayoutCanvas .dev-editor-field :is(select,input) {
+  min-width: 0; width: 100%; height: 36px; box-sizing: border-box; padding: 5px 9px;
+  font: inherit; font-size: .9rem; color: var(--editor-ink); background: var(--editor-solid); border: 1px solid var(--editor-edge); border-radius: 10px;
+}
+#devLayoutCanvas .dev-editor-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+#devLayoutCanvas .btn { padding: 6px 10px; font-size: .82rem; min-height: 34px; }
+#devLayoutCanvas .dev-snap { display: inline-flex; gap: 7px; align-items: center; min-height: 34px; font-size: .85rem; }
+#devLayoutCanvas .dev-snap input { accent-color: var(--editor-fill); }
+#devPanelHelp, #devLayoutCanvas output { margin: 0; color: var(--editor-muted); font-size: .78rem; }
+#devLayoutCanvas output:not(:empty) { padding: 0 14px 8px; }
+#devLayoutCanvas .dev-editor-footer { border-top: 1px solid var(--editor-edge); }
+#devLayoutCanvas [data-reset] { margin-right: auto; }
+@media (max-width: 600px) {
+  #devLayoutCanvas .dev-panel-tools { --editor-gutter: 6px; left: var(--editor-gutter); right: var(--editor-gutter); width: auto; max-height: 51dvh; }
+}
+/* Keep free layouts tied to the viewport, even across browser zoom and mobile breakpoints.
+   Remove grid/flex positioning and scrolling from the otherwise empty player wrapper. */
+body:not(.full-lyrics-open):has(#app[data-free-layout]) { overflow: hidden !important; padding-bottom: 0 !important; }
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] {
+  position: fixed !important; inset: 0 !important; width: 100% !important; height: 100dvh !important;
+  min-height: 0 !important; max-height: none !important; padding: 0 !important; margin: 0 !important;
+  box-sizing: border-box !important; display: block !important; overflow: visible !important;
+  transform: none !important; filter: none !important; perspective: none !important; contain: none !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important; transition: none !important;
+}
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] > div:has(> #player) { display: contents !important; transform: none !important; contain: none !important; }
+body:has(#devLayoutCanvas) #app[data-free-layout] :is(#player [data-layout-piece], #sidebar, #mainContent, #ycWorkspace) {
+  top: var(--piece-y) !important; left: var(--piece-x) !important; right: auto !important; bottom: auto !important;
+  translate: none !important; scale: none !important; rotate: none !important; max-inline-size: none !important;
+}
+body:has(#devLayoutCanvas) #app[data-free-layout] #sidebar { justify-content: safe center !important; overflow-x: auto !important; }
+/* The native player sets min-height and sizing with important declarations.
+   Use more specific rules so the editor's rectangle always wins at every zoom. */
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] #player :is(#playerImg, #playerEmbed, .player-info, .player-controls-section, .player-right) {
+  position: absolute !important; inset: var(--piece-y) auto auto var(--piece-x) !important;
+  width: var(--piece-w) !important; height: var(--piece-h) !important;
+  min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important;
+  margin: 0 !important; box-sizing: border-box !important; align-self: auto !important;
+}
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] #player .player-track:has(#playerImg[style*="display: none"])::before {
+  position: absolute !important; inset: var(--piece-y) auto auto var(--piece-x) !important;
+  width: var(--piece-w) !important; height: var(--piece-h) !important;
+  margin: 0 !important; box-sizing: border-box;
+}
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] :is(#sidebar,#mainContent,#ycWorkspace) {
+  position: absolute !important; inset: var(--piece-y) auto auto var(--piece-x) !important;
+  width: var(--piece-w) !important; height: var(--piece-h) !important;
+  min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important;
+  margin: 0 !important; box-sizing: border-box !important;
+}
+body:has(#devLayoutCanvas) #app[data-free-layout] #player #playerEmbedStage {
+  position: relative; flex: 1 1 auto; width: 100%; min-height: 0 !important; height: 100% !important;
+  transform-style: preserve-3d;
+}
+body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-embed-face {
+  position: absolute; inset: 0; display: flex; flex-direction: column; box-sizing: border-box; overflow: auto;
+  backface-visibility: hidden; -webkit-backface-visibility: hidden; padding: clamp(8px, 1vw, 16px);
+}
+body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-embed-eq { transform: rotateY(180deg); }
+body:has(#devLayoutCanvas) #app[data-free-layout] #player #playerEmbedStage.flipped { transform: rotateY(180deg); }
+body:has(#devLayoutCanvas) #app[data-free-layout] #player #playerEmbedLyricsContent { flex: 1 1 0; min-height: 0; }
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] #player #playerEmbed[data-dev-removed],
+body:not(.full-lyrics-open):has(#devLayoutCanvas) #app[data-free-layout] #player #playerImg[data-dev-removed] { display: none !important; }
+/* The original layout must also remain proportional when zooming out. */
+@media (min-width: 861px) {
+  body.big-lyrics-layout #app:not([data-free-layout]):not([data-dev-panels]) #player {
+    --layout-cover: min(100%, 33dvh, 27vw);
+    height: calc(100% + 102px - clamp(12px, 2.5vh, 28px)) !important;
+    overflow-y: auto !important;
+  }
+  body.big-lyrics-layout #app:not([data-free-layout]):not([data-dev-panels]) #player .player-track {
+    flex-direction: column !important;
+  }
+}
+body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-info { overflow: hidden !important; }
+body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-controls-section { justify-content: center; }
+body:has(#devLayoutCanvas) #app[data-free-layout] #mainContent { padding-bottom: 12px !important; scroll-padding-bottom: 12px !important; }
+body:has(#devLayoutCanvas) #app[data-free-layout] :is(#player [data-layout-piece], #sidebar, #mainContent, #ycWorkspace)[data-dev-removed],
+body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-track[data-dev-removed]::before,
+#devLayoutCanvas .dev-piece[hidden], #devLayoutRecovery[hidden] { display: none !important; }
+#devLayoutRecovery { position: fixed; right: 12px; bottom: 12px; z-index: 500; }
+body.full-lyrics-open #devLayoutRecovery { display: none !important; }
+/* Shared Big Lyrics settings are top-level dialogs so they work even while
+   the fullscreen player is closed and inert. */
+#fullLyricsSettingsDialog [hidden], #fullLyricsSourcePicker [hidden],
+#miniBigLyricsSettings[hidden], #miniBigLyricsResume[hidden] { display: none !important; }
+#fullLyricsSettingsDialog[data-mini-settings] fieldset:has(input[name="layout"]) { display: none; }
+#miniBigLyricsSettings, #miniBigLyricsResume { padding: 3px 8px; font-size: 11px; min-height: 0; }
+#player #playerEmbedLyricsContent[data-dev-big-lyrics] {
+  position: relative; touch-action: pan-y; overscroll-behavior: contain;
+}
+#player #playerEmbedLyricsContent[data-dev-big-lyrics] .lyrics-line {
+  font-size: calc(var(--full-lyrics-size, 32px) * var(--dev-mini-font-scale, 1));
+  margin-bottom: calc(16px * var(--dev-mini-line-spacing, 1));
+}
+#player #playerEmbedLyricsContent[data-dev-big-lyrics][data-dev-focus] .lyrics-line:not(.active) { opacity: .45; filter: none; }
+#player #playerEmbedLyricsContent[data-dev-big-lyrics][data-hide-past-lyrics] .lyrics-line.youtify-past-lyric { opacity: 0 !important; transition: opacity .24s ease; }
+#player #playerEmbedLyricsContent[data-dev-big-lyrics][data-hide-past-lyrics] .lyrics-line.youtify-past-lyric:is(:hover,:focus-visible) { opacity: 1 !important; }
+/* A flat, contained stage avoids rasterizing the entire large scrolling
+   surface through a permanent preserve-3d context. The card retains its
+   backdrop, native lyrics and visual styles. Only EQ transitions need 3D. */
+#player #playerEmbedStage[data-dev-flat-lyrics] {
+  transform-style: flat !important; transform: none !important;
+}
+#player #playerEmbedStage[data-dev-flat-lyrics] .player-embed-lyrics {
+  backface-visibility: visible; -webkit-backface-visibility: visible;
+}
+#player #playerEmbedStage[data-dev-flat-lyrics] .player-embed-eq {
+  visibility: hidden; pointer-events: none;
+}
+#player #playerEmbedLyricsContent[data-dev-big-lyrics] {
+  contain: layout paint;
+}
+/* Large mini panels use the existing Big Lyrics presentation with local dimensions. */
+#player #playerEmbedLyricsContent[data-dev-big-lyrics] {
+  --full-lyrics-ink: var(--layout-ink, var(--text-primary, #fff));
+  --full-lyrics-muted: color-mix(in srgb, var(--full-lyrics-ink) 72%, transparent);
+  overflow: auto; min-height: 0; padding: 0 8px;
+}
+#player #playerEmbedLyricsContent[data-dev-big-lyrics]:has(> am-lyrics) { overflow: hidden; }
+#player #playerEmbedLyricsContent[data-dev-big-lyrics] > am-lyrics { display: block; width: 100%; height: 100%; background: transparent; }
+#player #playerEmbedLyricsContent[data-dev-big-lyrics] .lyrics-line {
+  margin: 0 0 calc(16px * var(--dev-mini-line-spacing, 1)); padding: 0; background: transparent; border: 0; box-shadow: none;
+  color: var(--full-lyrics-muted); font-size: calc(var(--full-lyrics-size, 32px) * var(--dev-mini-font-scale, 1)); font-weight: 740;
+  line-height: 1.17; letter-spacing: -.032em; transform: none;
+}
+#player #playerEmbedLyricsContent[data-dev-big-lyrics] .lyrics-line:is(.active,:hover) { color: var(--full-lyrics-ink); opacity: 1; }
+#player #playerEmbedLyricsContent[data-dev-big-lyrics]:has(.lyrics-line[role="button"]):not(:has(> am-lyrics))::before,
+#player #playerEmbedLyricsContent[data-dev-big-lyrics]:has(.lyrics-line[role="button"]):not(:has(> am-lyrics))::after {
+  content: ""; display: block; height: var(--full-lyrics-edge-space, 100px); pointer-events: none;
+}
+#player #playerEmbedLyricsContent[data-dev-big-lyrics]:has(.lyrics-line[role="button"]):not(:has(> am-lyrics))::before {
+  height: var(--full-lyrics-start-space, 16px);
+}
 </style>
 <div class="app" id="app">
   <aside class="sidebar" id="sidebar">
@@ -1898,7 +2136,7 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
       </div>
       <div class="brand-text">
         <div class="brand-title">Youtifiy</div>
-        <div class="brand-sub" id="brandversion">1.4.5</div>
+        <div class="brand-sub" id="brandversion">2.1</div>
       </div>
     </div>
 
@@ -2489,6 +2727,8 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
         <div class="player-embed-face player-embed-lyrics" id="playerEmbedLyricsFace">
           <div class="player-embed-header">
             <span class="player-embed-label">🎤 Lyrics</span>
+            <button id="miniBigLyricsSettings" class="btn secondary" type="button" aria-label="Big lyrics settings" title="Big lyrics settings" aria-haspopup="dialog" hidden>Settings</button>
+            <button id="miniBigLyricsResume" class="btn secondary" type="button" hidden>Resume sync</button>
             <button class="btn secondary lyrics-fetch-btn" style="padding:2px 8px;font-size:11px;" onclick="fetchCurrentTrackLyrics()" title="Fetch lyrics for the current track">⟳ Fetch</button>
             <button class="btn secondary lyrics-popout-btn" style="padding:2px 8px;font-size:11px;" onclick="openLyricsPopout()" title="Pop out lyrics into a floating window">⧉ Pop out</button>
           </div>
@@ -2974,7 +3214,7 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
   #fullLyricsPlayer #fullLyricsLyricsSource { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #fullLyricsPlayer .full-lyrics-credits .full-lyrics-icon { width: calc(22 * var(--full-lyrics-unit)); height: calc(22 * var(--full-lyrics-unit)); flex: none; }
   #fullLyricsPlayer .full-lyrics-credits .full-lyrics-icon svg { width: calc(14 * var(--full-lyrics-unit)); height: calc(14 * var(--full-lyrics-unit)); }
-  #fullLyricsPlayer .full-lyrics-dialog {
+  .full-lyrics-dialog {
     --full-lyrics-ink: var(--layout-ink);
     --full-lyrics-muted: var(--layout-muted);
     --menu-fill: var(--layout-inset-surface);
@@ -2982,7 +3222,7 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
     --menu-border: var(--layout-stroke);
     line-height: 1.4;
   }
-  #fullLyricsPlayer .full-lyrics-settings-links {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-links {
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
@@ -2990,30 +3230,30 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
     border-bottom: 1px solid var(--layout-stroke);
     background: color-mix(in srgb, var(--layout-inset-surface) 60%, transparent);
   }
-  #fullLyricsPlayer .full-lyrics-settings-links a {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-links a {
     padding: 6px 10px;
     border-radius: 12px;
     color: var(--layout-muted);
     text-decoration: none;
   }
-  #fullLyricsPlayer .full-lyrics-settings-links a:hover {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-links a:hover {
     color: var(--layout-ink);
     background: var(--layout-hover);
   }
-  #fullLyricsPlayer .full-lyrics-settings-section {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-section {
     display: grid;
     gap: .55rem;
   }
   #fullLyricsSettingsOptions { scroll-behavior: smooth; }
-  #fullLyricsPlayer .full-lyrics-settings-section .dialog-card-title { margin: 0; }
-  #fullLyricsPlayer .full-lyrics-setting-stepper {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-section .dialog-card-title { margin: 0; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-setting-stepper {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: .5rem;
     min-height: 2.25rem;
   }
-  #fullLyricsPlayer .full-lyrics-stepper-buttons {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-stepper-buttons {
     display: flex;
     align-items: center;
     gap: .15rem;
@@ -3024,7 +3264,7 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
     background: var(--menu-fill);
     font-variant-numeric: tabular-nums;
   }
-  #fullLyricsPlayer .full-lyrics-stepper-buttons :is(button, output) {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-stepper-buttons :is(button, output) {
     display: grid;
     place-items: center;
     min-width: 2rem;
@@ -3036,19 +3276,19 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
     color: inherit;
     font-size: .875rem;
   }
-  #fullLyricsPlayer .full-lyrics-stepper-buttons button { cursor: pointer; }
-  #fullLyricsPlayer .full-lyrics-stepper-buttons button:hover { background: var(--menu-selected); }
-  #fullLyricsPlayer .full-lyrics-stepper-buttons button:disabled,
-  #fullLyricsPlayer .full-lyrics-settings-action:disabled { opacity: .5; cursor: default; }
-  #fullLyricsPlayer .full-lyrics-stepper-buttons :is(output, [data-am-action="off-val"]) { min-width: 3.2em; }
-  #fullLyricsPlayer .full-lyrics-settings-rows fieldset {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-stepper-buttons button { cursor: pointer; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-stepper-buttons button:hover { background: var(--menu-selected); }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-stepper-buttons button:disabled,
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-action:disabled { opacity: .5; cursor: default; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-stepper-buttons :is(output, [data-am-action="off-val"]) { min-width: 3.2em; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-rows fieldset {
     min-inline-size: 0;
     margin: 0;
     padding: 0;
     border: 0;
   }
-  #fullLyricsPlayer .full-lyrics-settings-rows legend { padding: 0 0 .4rem; }
-  #fullLyricsPlayer .full-lyrics-segments {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-rows legend { padding: 0 0 .4rem; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-segments {
     display: flex;
     gap: .15rem;
     padding: .17rem;
@@ -3056,12 +3296,12 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
     border-radius: 1.5rem;
     background: var(--menu-fill);
   }
-  #fullLyricsPlayer .full-lyrics-segments label {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-segments label {
     flex: 1 1 0;
     min-width: 0;
     position: relative;
   }
-  #fullLyricsPlayer .full-lyrics-segments label span {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-segments label span {
     display: grid;
     min-height: 2.1rem;
     place-items: center;
@@ -3072,12 +3312,12 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
     text-align: center;
     cursor: pointer;
   }
-  #fullLyricsPlayer .full-lyrics-segments input:checked + span,
-  #fullLyricsPlayer .full-lyrics-segments label:hover span {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-segments input:checked + span,
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-segments label:hover span {
     color: inherit;
     background: var(--menu-selected);
   }
-  #fullLyricsPlayer :is(.full-lyrics-segments, .full-lyrics-setting) input {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) :is(.full-lyrics-segments, .full-lyrics-setting) input {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -3086,12 +3326,12 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
     opacity: 0;
     cursor: pointer;
   }
-  #fullLyricsPlayer .full-lyrics-dialog :is(button, a, h3):focus-visible,
-  #fullLyricsPlayer .full-lyrics-dialog input:focus-visible + span {
+  .full-lyrics-dialog :is(button, a, h3):focus-visible,
+  .full-lyrics-dialog input:focus-visible + span {
     outline: 2px solid var(--layout-focus);
     outline-offset: 2px;
   }
-  #fullLyricsPlayer .full-lyrics-setting {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-setting {
     display: flex;
     position: relative;
     align-items: center;
@@ -3100,7 +3340,7 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
     min-height: 2.25rem;
     cursor: pointer;
   }
-  #fullLyricsPlayer .full-lyrics-setting-switch {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-setting-switch {
     flex: none;
     box-sizing: border-box;
     width: 2.5rem;
@@ -3110,7 +3350,7 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
     background: var(--menu-selected);
     transition: background .18s ease;
   }
-  #fullLyricsPlayer .full-lyrics-setting-switch::before {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-setting-switch::before {
     content: '';
     display: block;
     width: 1rem;
@@ -3119,26 +3359,26 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
     background: var(--full-lyrics-muted);
     transition: translate .18s ease;
   }
-  #fullLyricsPlayer .full-lyrics-setting input:checked + span {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-setting input:checked + span {
     background: var(--layout-control, #f3f6ff);
   }
-  #fullLyricsPlayer .full-lyrics-setting input:checked + span::before {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-setting input:checked + span::before {
     translate: 1.1rem 0;
     background: var(--layout-control-ink, #172130);
   }
-  #fullLyricsPlayer .full-lyrics-settings-hint {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-hint {
     margin: .3rem 0 0;
     color: var(--full-lyrics-muted);
     font-size: .78rem;
   }
-  #fullLyricsPlayer .full-lyrics-settings-actions {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-actions {
     display: grid;
     padding-top: .45rem;
     border-top: 1px solid var(--menu-border);
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
     gap: .15rem;
   }
-  #fullLyricsPlayer :is(.full-lyrics-source-option, .full-lyrics-settings-action) {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) :is(.full-lyrics-source-option, .full-lyrics-settings-action) {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -3153,19 +3393,19 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
     text-align: left;
     cursor: pointer;
   }
-  #fullLyricsPlayer :is(.full-lyrics-source-option, .full-lyrics-settings-action):hover,
-  #fullLyricsPlayer .full-lyrics-source-option[aria-pressed="true"] { background: var(--menu-fill); }
-  #fullLyricsPlayer .full-lyrics-settings-action svg {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) :is(.full-lyrics-source-option, .full-lyrics-settings-action):hover,
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-source-option[aria-pressed="true"] { background: var(--menu-fill); }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-settings-action svg {
     flex: none;
     width: 1rem;
     height: 1rem;
     color: var(--full-lyrics-muted);
   }
-  #fullLyricsPlayer .full-lyrics-source-options { display: grid; gap: .15rem; }
-  #fullLyricsPlayer .full-lyrics-source-option:disabled { cursor: wait; }
-  #fullLyricsPlayer .full-lyrics-source-option > span { min-width: 0; overflow-wrap: anywhere; }
-  #fullLyricsPlayer .full-lyrics-source-option small { display: block; font-size: .8rem; }
-  #fullLyricsPlayer .full-lyrics-source-option[aria-pressed="true"]::after {
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-source-options { display: grid; gap: .15rem; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-source-option:disabled { cursor: wait; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-source-option > span { min-width: 0; overflow-wrap: anywhere; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-source-option small { display: block; font-size: .8rem; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-source-option[aria-pressed="true"]::after {
     content: '';
     flex: none;
     width: .4rem;
@@ -3175,10 +3415,10 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
     border-width: 0 2px 2px 0;
     rotate: 45deg;
   }
-  #fullLyricsPlayer .full-lyrics-source-option small,
-  #fullLyricsPlayer #fullLyricsSourceStatus { color: var(--full-lyrics-muted); }
-  #fullLyricsPlayer #fullLyricsSourceStatus { margin: .6rem .65rem 0; font-size: .8rem; }
-  #fullLyricsPlayer #fullLyricsSourceStatus:empty { display: none; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) .full-lyrics-source-option small,
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) #fullLyricsSourceStatus { color: var(--full-lyrics-muted); }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) #fullLyricsSourceStatus { margin: .6rem .65rem 0; font-size: .8rem; }
+  :is(#fullLyricsSettingsDialog, #fullLyricsSourcePicker) #fullLyricsSourceStatus:empty { display: none; }
   #fullLyricsPlayer .full-lyrics-next-track {
     display: flex;
     align-items: center;
@@ -3723,6 +3963,16 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
       </section>
     </div>
   </div>
+  <div class="full-lyrics-queue" role="group" aria-label="Fullscreen view">
+    <button id="fullLyricsShowLyrics" class="full-lyrics-icon" type="button" aria-controls="fullLyricsContent" aria-pressed="true" aria-label="Lyrics" title="Lyrics">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h16v11H9l-4 4v-4H4zM8 9h8m-8 3h6"/></svg>
+    </button>
+    <button id="fullLyricsQueueButton" class="full-lyrics-icon" type="button" aria-controls="fullLyricsQueuePanel" aria-expanded="false" aria-pressed="false" aria-label="Up Next" title="Up Next">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 5h18M3 10h18M3 15h9m4-1 5 3-5 3z"/></svg>
+    </button>
+  </div>
+</div>
+
   <dialog id="fullLyricsSourcePicker" class="app-dialog full-lyrics-dialog" aria-labelledby="fullLyricsSourceTitle">
     <header class="app-dialog-header">
       <h2 class="app-dialog-title" id="fullLyricsSourceTitle">Lyrics source</h2>
@@ -3754,7 +4004,7 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
       <section class="dialog-card full-lyrics-settings-section" aria-labelledby="fullLyricsSettingsAppearance">
         <h3 class="dialog-card-title" id="fullLyricsSettingsAppearance" tabindex="-1">Appearance</h3>
         <fieldset>
-          <legend>Layout</legend>
+          <legend>Fullscreen layout</legend>
           <div class="full-lyrics-segments">
             <label><input type="radio" name="layout" value="classic"><span>Classic</span></label>
             <label><input type="radio" name="layout" value="minimal"><span>Minimal</span></label>
@@ -3808,6 +4058,7 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
           <span class="full-lyrics-setting-switch" aria-hidden="true"></span>
         </label>
         <div class="full-lyrics-settings-actions">
+          <button id="miniBigLyricsSource" class="full-lyrics-settings-action" type="button" hidden>Choose lyrics source</button>
           <button class="full-lyrics-settings-action lyrics-fetch-btn" type="button" onclick="this.closest('dialog').close(); fetchCurrentTrackLyrics()">
             <span data-lyrics-fetch-label>Find lyrics</span>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 5v6h-6M4 19v-6h6m9.5-2A8 8 0 0 0 6 6m-1.5 7A8 8 0 0 0 18 18"/></svg>
@@ -3820,15 +4071,6 @@ html.youtify-big-lyrics-view-transition::view-transition-image-pair(youtify-vt-t
       </section>
     </form>
   </dialog>
-  <div class="full-lyrics-queue" role="group" aria-label="Fullscreen view">
-    <button id="fullLyricsShowLyrics" class="full-lyrics-icon" type="button" aria-controls="fullLyricsContent" aria-pressed="true" aria-label="Lyrics" title="Lyrics">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h16v11H9l-4 4v-4H4zM8 9h8m-8 3h6"/></svg>
-    </button>
-    <button id="fullLyricsQueueButton" class="full-lyrics-icon" type="button" aria-controls="fullLyricsQueuePanel" aria-expanded="false" aria-pressed="false" aria-label="Up Next" title="Up Next">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 5h18M3 10h18M3 15h9m4-1 5 3-5 3z"/></svg>
-    </button>
-  </div>
-</div>
 
 <!-- EFFECTS PANEL -->
 <div class="effects-panel" id="effectsPanel">
@@ -4111,6 +4353,55 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
   </dialog>
 </dialog>
 
+<button id="devLayoutRecovery" class="btn secondary" type="button" hidden title="Edit layout (Ctrl+Shift+L)">Edit layout</button>
+<dialog id="devLayoutCanvas" aria-label="Edit app layout" aria-describedby="devPanelHelp">
+  <section class="dev-panel-tools app-dialog" aria-label="Layout controls">
+    <header class="dev-editor-header">
+      <h2>Layout editor</h2>
+      <button class="dev-editor-icon" type="button" data-toolbar aria-label="Move editor to top" title="Move editor to top">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16M12 20V8m-5 5 5-5 5 5"/></svg>
+      </button>
+      <button class="dev-editor-icon" type="button" data-collapse aria-expanded="true" aria-controls="devEditorBody" aria-label="Collapse controls" title="Collapse controls">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg>
+      </button>
+    </header>
+    <div class="dev-editor-body" id="devEditorBody">
+      <div class="dev-editor-tabs" role="radiogroup" aria-label="Layout tools">
+        <label><input type="radio" name="dev-editor-section" value="elements" checked><span>Elements</span></label>
+        <label><input type="radio" name="dev-editor-section" value="presets"><span>Presets</span></label>
+      </div>
+      <div class="dev-elements">
+        <label class="dev-editor-field">Selected element<select data-element title="Arrow keys move the selected element. Shift + arrows resize."></select></label>
+        <div class="dev-editor-actions">
+          <button class="btn secondary" type="button" data-recover-piece>Center</button>
+          <button class="btn secondary" type="button" data-front>Bring forward</button>
+          <button class="btn secondary" type="button" data-visibility>Hide</button>
+        </div>
+        <label class="dev-snap"><input type="checkbox" data-snap> Snap to edges</label>
+        <p id="devPanelHelp">Drag an element to move it. Drag its corner to resize.</p>
+      </div>
+      <div class="dev-presets">
+        <label class="dev-editor-field">Layout preset<select data-preset>
+          <option value="">Custom layout</option><option value="default">Original layout</option>
+          <option value="left">Player on left</option><option value="right">Player on right</option>
+          <option value="lyrics">Lyrics focus</option><option value="minimal">Minimal player</option>
+          <option value="library">Library focus</option>
+        </select></label>
+        <label class="dev-editor-field">Preset name<input data-preset-name type="text" maxlength="60"></label>
+        <div class="dev-editor-actions">
+          <button class="btn secondary" type="button" data-preset-save>Save preset</button>
+          <button class="btn secondary" type="button" data-preset-delete disabled>Delete preset</button>
+        </div>
+      </div>
+    </div>
+    <output role="status"></output>
+    <footer class="dev-editor-footer">
+      <button class="btn secondary" type="button" data-reset>Reset</button>
+      <button class="btn secondary" type="button" data-cancel>Cancel</button>
+      <button class="btn primary" type="button" data-save>Save layout</button>
+    </footer>
+  </section>
+</dialog>
 <div class="app-dialog-overlay" id="settingsModal">
   <div class="app-dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <header class="app-dialog-header">
@@ -4141,6 +4432,7 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
       <div class="app-dialog-body settings-content">
         <section class="settings-page dialog-stack" id="settings-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance">
           <h3>Appearance</h3>
+          <button id="devLayoutEditor" class="btn secondary" type="button" aria-haspopup="dialog">Edit app layout</button>
           <div class="dialog-card settings-card settings-section">
             <h4 class="dialog-card-title">Theme</h4>
             <div class="theme-grid" id="themeGrid">

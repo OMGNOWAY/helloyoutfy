@@ -219,6 +219,355 @@ function loadScript(src) {
     document.head.appendChild(s);
   });
 }
+function setupLayoutEditor() {
+  const app = document.querySelector("#app");
+  const dialog = document.querySelector("#devLayoutCanvas");
+  const launch = document.querySelector("#devLayoutEditor");
+  if (!launch || !dialog || launch.dataset.ready) return;
+  const pick = dialog.querySelector("[data-element]");
+  const presets = dialog.querySelector("[data-preset]");
+  const presetName = dialog.querySelector("[data-preset-name]");
+  const presetDelete = dialog.querySelector("[data-preset-delete]");
+  const snap = dialog.querySelector("[data-snap]");
+  const status = dialog.querySelector("output");
+  const visibility = dialog.querySelector("[data-visibility]");
+  const recovery = document.querySelector("#devLayoutRecovery");
+  const toolbar = dialog.querySelector(".dev-panel-tools");
+  const compact = matchMedia("(max-width: 860px)");
+  const parts = [
+    ["content", "Songs / main content", "#mainContent"],
+    ["art", "Album art", "#playerImg"],
+    ["info", "Title and artist", "#player .player-info"],
+    ["controls", "Progress and playback", "#player .player-controls-section"],
+    ["tools", "Lyrics, EQ and volume", "#player .player-right"],
+    ["mini", "Mini panel", "#playerEmbed"],
+    ["nav", "Navigation and search", "#sidebar"]
+  ];
+  const nodes = Object.fromEntries(parts.map(([id,,selector]) => [id,document.querySelector(selector)]));
+  if (!app || Object.values(nodes).some(node => !node)) return;
+  launch.dataset.ready = "true";
+  const handles = {};
+  const chat = document.querySelector("#ycWorkspace");
+  const track = document.querySelector("#player .player-track");
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  const key = version => "youtify.dev." + version + "." + (compact.matches ? "compact" : "wide");
+  const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  let saved, draft, drag, selected = "art", reset = false;
+  const storageKey = "youtify.dev.pieces.v2";
+  const presetKey = "youtify.dev.custom-presets.v1";
+  let customPresets = [];
+  const viewport = () => ({w: document.documentElement.clientWidth || innerWidth, h: document.documentElement.clientHeight || innerHeight});
+  const clearHidden = () => {
+    for (const node of [...Object.values(nodes),chat,track].filter(Boolean)) node.removeAttribute("data-dev-removed");
+    if (recovery) recovery.hidden = true;
+  };
+  function fit(rect) {
+    // Bound the complete rectangle to the actual viewport, with zero inset.
+    // This also repairs layouts and presets saved with off-screen coordinates.
+    const w = clamp(rect.w, .02, 1), h = clamp(rect.h, .02, 1);
+    return {x:clamp(rect.x,0,1-w), y:clamp(rect.y,0,1-h), w, h, z:clamp(Math.round(rect.z || 0),0,7), hidden:rect.hidden === true};
+  }
+  function normalizeLayout(data) {
+    if (!parts.every(([id]) => ["x","y","w","h","z"].every(prop => Number.isFinite(data?.[id]?.[prop])))) return null;
+    return Object.fromEntries(parts.map(([id]) => [id,fit(data[id])]));
+  }
+  function restore() {
+    saved = normalizeLayout(read(storageKey) ?? read(key("pieces.v1")));
+  }
+  function loadCustomPresets() {
+    const data = read(presetKey);
+    customPresets = Array.isArray(data) ? data.filter(p => p && typeof p.id === "string" && typeof p.name === "string" && normalizeLayout(p.layout)).map(p => ({id:p.id,name:p.name.slice(0,60),layout:normalizeLayout(p.layout)})) : [];
+    renderPresets();
+  }
+  function renderPresets(value = "") {
+    presets.querySelector("[data-custom-presets]")?.remove();
+    if (customPresets.length) {
+      const group = document.createElement("optgroup");
+      group.label = "Your saved presets";
+      group.dataset.customPresets = "";
+      for (const p of customPresets) group.append(new Option(p.name,"custom:"+p.id));
+      presets.append(group);
+    }
+    presets.value = value;
+    presetDelete.disabled = !presets.value.startsWith("custom:");
+  }
+  function persistPresets(next, value) {
+    try { localStorage.setItem(presetKey,JSON.stringify(next)); }
+    catch { status.textContent="Couldn’t save presets on this device."; return false; }
+    customPresets = next;
+    renderPresets(value);
+    return true;
+  }
+  function markEdited() {
+    // Keep the name available for saving an edited version.
+    presets.value = "";
+    presetDelete.disabled = true;
+    reset = false;
+  }
+  function place(node, rect) {
+    node.style.setProperty("--piece-x", rect.x * 100 + "%");
+    node.style.setProperty("--piece-y", rect.y * 100 + "%");
+    node.style.setProperty("--piece-w", rect.w * 100 + "%");
+    node.style.setProperty("--piece-h", rect.h * 100 + "%");
+    node.style.setProperty("--piece-z", rect.z);
+  }
+  function nativeLayout(useLegacy) {
+    app.removeAttribute("data-free-layout");
+    clearHidden();
+    // Restore existing two-pane preferences until a new layout is saved.
+    const old = useLegacy && read(key("panels.v1"));
+    const valid = old && ["left","right","top","bottom"].includes(old.side) && Number.isFinite(old.size);
+    app.toggleAttribute("data-dev-panels", !!valid);
+    if (!valid) return;
+    const nav = nodes.nav.getBoundingClientRect();
+    let x=8, y=8, right=innerWidth-8, bottom=innerHeight-8;
+    if (nav.height > nav.width && nav.height > innerHeight/2) {
+      if (nav.left < innerWidth/2) x=nav.right+8; else right=nav.left-8;
+    } else if (nav.top > innerHeight/2) bottom=nav.top-8;
+    else if (nav.bottom < innerHeight/2) y=nav.bottom+8;
+    const a={x,y,w:right-x,h:bottom-y}, b={...a};
+    const horizontal=["left","right"].includes(old.side);
+    const axis=horizontal?"x":"y", dim=horizontal?"w":"h";
+    a[dim]=(b[dim]-8)*clamp(old.size,25,65)/100;
+    b[dim]-=a[dim]+8;
+    if (["left","top"].includes(old.side)) b[axis]+=a[dim]+8; else a[axis]+=b[dim]+8;
+    for (const [el,r] of [[document.querySelector("#player"),a],[nodes.content,b],[chat,b]])
+      if (el) for (const prop of ["x","y","w","h"]) el.style.setProperty("--pane-"+prop,r[prop]+"px");
+  }
+  function measure(useLegacy) {
+    nativeLayout(useLegacy);
+    const result = {};
+    const v = viewport();
+    for (const [id] of parts) {
+      let node = nodes[id];
+      if (id === "content" && chat && !chat.hidden && chat.getClientRects().length) node = chat;
+      let {x,y,width:w,height:h} = node.getBoundingClientRect();
+      if (id === "art" && !w) {
+        const parent = track.getBoundingClientRect();
+        const pseudo = getComputedStyle(track,"::before");
+        const info = nodes.info.getBoundingClientRect();
+        const available = Math.max(0, info.top - parent.top - (parseFloat(getComputedStyle(track).rowGap) || 0));
+        const side = Math.min(parent.width || 120, available || parseFloat(pseudo.width) || 120);
+        w = h = side;
+        x = parent.x + (parent.width-side)/2; y = parent.y;
+      }
+      if (!w || !h) { x=innerWidth*.04; y=innerHeight*.42; w=innerWidth*.46; h=innerHeight*.18; }
+      result[id] = fit({x:x/v.w,y:y/v.h,w:w/v.w,h:h/v.h,z:parts.findIndex(p=>p[0]===id)});
+    }
+    return result;
+  }
+  function presetLayout(name) {
+    if (name === "default") return measure(false);
+    const v = viewport();
+    const narrow = v.w / v.h < 1;
+    const box = (x,y,w,h,hidden=false) => ({x,y,w,h,hidden});
+    const art = (x,y,w,h) => {
+      const side = Math.min(w*v.w,h*v.h);
+      return box(x+(w-side/v.w)/2,y+(h-side/v.h)/2,side/v.w,side/v.h);
+    };
+    let r;
+    if (narrow) {
+      r = {nav:box(.03,.91,.94,.08),content:box(.03,.43,.94,.46),art:art(.03,.03,.43,.28),
+        info:box(.49,.05,.48,.13),controls:box(.49,.19,.48,.15),tools:box(.03,.35,.94,.07),mini:box(.03,.43,.94,.46,true)};
+      if (name === "lyrics") { r.content.hidden=true; r.mini.hidden=false; }
+      if (name === "minimal") { r.content.hidden=true; r.mini.hidden=true; }
+      if (name === "library") { r.art.hidden=true; r.info=box(.03,.03,.94,.09); r.controls=box(.03,.13,.94,.12); r.tools=box(.03,.26,.94,.08); r.content=box(.03,.35,.94,.54); }
+      if (name === "right") { r.art.x=1-r.art.x-r.art.w; r.info.x=.03; r.controls.x=.03; }
+    } else if (name === "lyrics") {
+      r={nav:box(.24,.90,.52,.08),art:art(.04,.04,.28,.36),info:box(.04,.42,.28,.09),controls:box(.04,.53,.28,.13),
+         tools:box(.04,.68,.28,.08),mini:box(.36,.04,.60,.83),content:box(.36,.04,.60,.83,true)};
+    } else if (name === "minimal") {
+      r={nav:box(.24,.90,.52,.08),art:art(.25,.04,.50,.47),info:box(.27,.53,.46,.09),controls:box(.27,.64,.46,.12),
+         tools:box(.27,.78,.46,.08),mini:box(.70,.05,.27,.50,true),content:box(.04,.05,.20,.78,true)};
+    } else if (name === "library") {
+      r={nav:box(.24,.90,.52,.08),art:art(.04,.76,.12,.11),info:box(.17,.76,.23,.11),controls:box(.42,.76,.30,.11),
+         tools:box(.74,.76,.22,.11),mini:box(.04,.04,.32,.70,true),content:box(.04,.03,.92,.70)};
+    } else {
+      r={nav:box(.24,.90,.52,.08),art:art(.035,.035,.31,.36),info:box(.035,.41,.31,.08),controls:box(.035,.50,.31,.12),
+         tools:box(.035,.63,.31,.075),mini:box(.035,.72,.31,.16),content:box(.38,.035,.585,.845)};
+      if (name === "right") for (const id of Object.keys(r)) if(id!=="nav") r[id].x=1-r[id].x-r[id].w;
+    }
+    return Object.fromEntries(parts.map(([id],z)=>[id,fit({...r[id],z})]));
+  }
+  function paint() {
+    const layout = dialog.open ? draft : saved;
+    if (!layout) { nativeLayout(true); return; }
+    if (recovery) { const n=layout.nav; recovery.hidden = !n.hidden && n.x>=0 && n.y>=0 && n.x+n.w<=1 && n.y+n.h<=1; }
+    app.removeAttribute("data-dev-panels");
+    app.setAttribute("data-free-layout","");
+    for (const [id] of parts) {
+      const rect = layout[id];
+      place(nodes[id],rect);
+      nodes[id].toggleAttribute("data-dev-removed",rect.hidden);
+      if (id==="art") { place(track,rect); track.toggleAttribute("data-dev-removed",rect.hidden); }
+      if (id==="content" && chat) { place(chat,rect); chat.toggleAttribute("data-dev-removed",rect.hidden); }
+      if (dialog.open) {
+        place(handles[id],layout[id]);
+        handles[id].hidden = rect.hidden;
+        pick.querySelector(`option[value="${id}"]`).textContent = parts.find(p=>p[0]===id)[1] + (rect.hidden ? " (removed)" : "");
+        handles[id].classList.toggle("selected",id===selected);
+      }
+    }
+    if (dialog.open) {
+      visibility.textContent = layout[selected].hidden ? "Show" : "Hide";
+      dialog.querySelector("[data-front]").disabled = layout[selected].hidden;
+    }
+  }
+  function select(id) {
+    selected = pick.value = id;
+    paint();
+  }
+  function change(id, base, dx, dy, resize) {
+    const r = {...base};
+    const bounds = dialog.getBoundingClientRect();
+    const v = bounds.width && bounds.height ? {w:bounds.width,h:bounds.height} : viewport();
+    if (resize) {
+      // Keep the top-left anchor fixed and stop resizing at the screen edge.
+      const maxW = Math.max(.02,1-base.x), maxH = Math.max(.02,1-base.y);
+      r.w = clamp(base.w+dx/v.w,Math.min(maxW,Math.max(.02,Math.min(.1,56/v.w))),maxW);
+      r.h = clamp(base.h+dy/v.h,Math.min(maxH,Math.max(.02,Math.min(.1,30/v.h))),maxH);
+    } else {
+      r.x += dx/v.w; r.y += dy/v.h;
+      if (snap.checked) {
+        if (Math.abs(r.x*v.w)<12) r.x=0;
+        else if (Math.abs((r.x+r.w-1)*v.w)<12) r.x=1-r.w;
+        if (Math.abs(r.y*v.h)<12) r.y=0;
+        else if (Math.abs((r.y+r.h-1)*v.h)<12) r.y=1-r.h;
+      }
+    }
+    draft[id] = fit(r);
+    markEdited();
+    paint();
+  }
+  for (const [id,label] of parts) {
+    nodes[id].dataset.layoutPiece = id;
+    pick.add(new Option(label,id));
+    const handle = document.createElement("div");
+    handle.className = "dev-piece";
+    handle.tabIndex = 0;
+    handle.setAttribute("role","group");
+    handle.setAttribute("aria-label",label);
+    const name = document.createElement("span");
+    name.textContent = label;
+    const grip = document.createElement("span");
+    grip.className = "dev-resize";
+    grip.setAttribute("aria-hidden","true");
+    grip.title = "Resize " + label;
+    handle.append(name,grip);
+    handles[id] = handle;
+    dialog.insertBefore(handle,toolbar);
+    handle.onfocus = () => select(id);
+    handle.onpointerdown = e => {
+      if (!e.isPrimary || e.button !== 0) return;
+      e.preventDefault();
+      handle.focus({preventScroll:true});
+      select(id);
+      drag = {pointer:e.pointerId, base:{...draft[id]}, x:e.clientX,y:e.clientY,resize:e.target===grip};
+      handle.setPointerCapture(e.pointerId);
+      dialog.dataset.dragging = "";
+    };
+    handle.onpointermove = e => {
+      if (drag?.pointer===e.pointerId && handle.hasPointerCapture(e.pointerId))
+        change(id,drag.base,e.clientX-drag.x,e.clientY-drag.y,drag.resize);
+    };
+    handle.onpointerup = e => {
+      if (drag?.pointer === e.pointerId)
+        change(id,drag.base,e.clientX-drag.x,e.clientY-drag.y,drag.resize);
+    };
+    handle.onpointercancel = e => {
+      if (drag?.pointer === e.pointerId) { draft[id]=drag.base; paint(); }
+    };
+    handle.onlostpointercapture = () => { drag=null; delete dialog.dataset.dragging; };
+    handle.onkeydown = e => {
+      const delta = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+      if (!delta) return;
+      e.preventDefault();
+      change(id,draft[id],delta[0]*8,delta[1]*8,e.shiftKey);
+    };
+  }
+  if (chat) chat.dataset.layoutPiece="content";
+  const openEditor = () => {
+    if (dialog.open) return;
+    document.querySelector("#settingsModal .app-dialog-close")?.click();
+    draft = saved ? structuredClone(saved) : measure(true);
+    reset = false;
+    presetName.value = "";
+    renderPresets();
+    dialog.showModal();
+    select(selected);
+  };
+  launch.onclick = openEditor;
+  if (recovery) recovery.onclick = openEditor;
+  document.addEventListener("keydown",e=>{ if (e.ctrlKey && e.shiftKey && e.code==="KeyL" && !e.repeat) { e.preventDefault(); openEditor(); } });
+  pick.onchange = () => { select(pick.value); if (!draft[selected].hidden) handles[selected].focus(); };
+  visibility.onclick = () => { draft[selected].hidden = !draft[selected].hidden; markEdited(); paint(); };
+  presets.onchange = () => {
+    const value = presets.value;
+    presetDelete.disabled = !value.startsWith("custom:");
+    if (!value) return;
+    const custom = customPresets.find(p => "custom:"+p.id === value);
+    if (custom) { draft = normalizeLayout(custom.layout); presetName.value = custom.name; reset = false; }
+    else { draft=presetLayout(value); presetName.value=""; reset=value==="default"; }
+    status.textContent="";
+    paint();
+  };
+  dialog.querySelector("[data-preset-save]").onclick = () => {
+    const name = presetName.value.trim();
+    if (!name) { status.textContent="Enter a preset name."; presetName.focus(); return; }
+    const existing = customPresets.find(p => p.name.toLowerCase()===name.toLowerCase());
+    if (existing && !window.confirm('Replace the saved preset "'+existing.name+'"?')) return;
+    const id = existing?.id || (globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)+"-"+Math.random().toString(36).slice(2));
+    const entry = {id,name,layout:structuredClone(draft)};
+    const next = existing ? customPresets.map(p=>p.id===id?entry:p) : [...customPresets,entry];
+    if (persistPresets(next,"custom:"+id)) { presetName.value=name; status.textContent="Preset saved."; }
+  };
+  presetDelete.onclick = () => {
+    const p = customPresets.find(p=>"custom:"+p.id===presets.value);
+    if (!p || !window.confirm('Delete the saved preset "'+p.name+'"?')) return;
+    if (persistPresets(customPresets.filter(item=>item.id!==p.id),"")) { presetName.value=""; status.textContent="Preset deleted. Current layout kept."; }
+  };
+  dialog.querySelector("[data-recover-piece]").onclick = () => {
+    const r=draft[selected];
+    draft[selected]=fit({...r,x:(1-r.w)/2,y:(1-r.h)/2,hidden:false});
+    markEdited(); paint();
+  };
+  dialog.querySelector("[data-front]").onclick = () => {
+    const previous=draft[selected].z;
+    for (const [id] of parts) if (draft[id].z>previous) draft[id].z--;
+    draft[selected].z=parts.length-1;
+    markEdited(); paint();
+  };
+  const moveToolbar = toolbar.querySelector("[data-toolbar]");
+  moveToolbar.onclick = () => {
+    const atTop = toolbar.classList.toggle("at-top");
+    moveToolbar.title = atTop ? "Move editor to bottom" : "Move editor to top";
+    moveToolbar.setAttribute("aria-label", moveToolbar.title);
+  };
+  const collapse = toolbar.querySelector("[data-collapse]");
+  const editorBody = toolbar.querySelector(".dev-editor-body");
+  collapse.onclick = () => {
+    editorBody.hidden = !editorBody.hidden;
+    collapse.setAttribute("aria-expanded", String(!editorBody.hidden));
+    collapse.title = editorBody.hidden ? "Expand controls" : "Collapse controls";
+    collapse.setAttribute("aria-label", collapse.title);
+  };
+  dialog.querySelector("[data-reset]").onclick = () => { draft=measure(false); renderPresets("default"); presetName.value=""; reset=true; paint(); };
+  dialog.querySelector("[data-cancel]").onclick = () => dialog.close();
+  dialog.querySelector("[data-save]").onclick = () => {
+    try {
+      if (reset) { for (const mode of ["wide","compact"]) { localStorage.removeItem("youtify.dev.panels.v1."+mode); localStorage.removeItem("youtify.dev.pieces.v1."+mode); } localStorage.removeItem(storageKey); }
+      else localStorage.setItem(storageKey,JSON.stringify(draft));
+    } catch { dialog.querySelector("output").textContent="Couldn’t save on this device."; return; }
+    restore(); dialog.close();
+  };
+  dialog.onclose = () => { drag=null; draft=null; delete dialog.dataset.dragging; status.textContent=""; paint(); };
+  // The same normalized layout survives zoom and breakpoint changes.
+  window.addEventListener("resize",paint);
+  compact.addEventListener("change",paint);
+  loadCustomPresets();
+  restore();
+  paint();
+}
 async function loadApp() {
   showLoading("loading…");
   let insertedNodes = [];
@@ -239,6 +588,7 @@ async function loadApp() {
     document.dispatchEvent(new Event("DOMContentLoaded"));
     window.dispatchEvent(new Event("load"));
 
+    setupLayoutEditor();
     const el = $("gate");
     if (el) el.remove();
   } catch (err) {
