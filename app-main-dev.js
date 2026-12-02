@@ -8240,12 +8240,17 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
           [data-yk-part="active"] { --yk-color: color-mix(in srgb,var(--yk-text),var(--accent,#fff) 15%); }
           .lyrics-container .lyrics-line[data-yk-line] .lyrics-word[data-yk-word] .lyrics-syllable[data-yk-part],
           .lyrics-container .lyrics-line[data-yk-line] .lyrics-word[data-yk-word] .lyrics-syllable[data-yk-part] * {
-            background: none !important; -webkit-text-fill-color: currentColor !important;
+            /* Keep the native highlight clipped to glyphs even during color transitions. */
+            background-color: transparent !important; background-image: none !important;
+            -webkit-background-clip: text !important; background-clip: text !important;
+            -webkit-text-fill-color: currentColor !important;
             text-shadow: none !important; box-shadow: none !important; filter: none !important;
             mask: none !important; transform: none !important; animation: none !important;
           }
           .lyrics-container .lyrics-line[data-yk-line] .lyrics-word[data-yk-word] .lyrics-syllable[data-yk-part] * {
             color: inherit !important; opacity: 1 !important;
+            /* Karaoke owns the syllable fade; suppress native glyph background fades. */
+            transition: none !important;
           }
           .lyrics-word[data-yk-word] [data-yk-part]::before, .lyrics-word[data-yk-word] [data-yk-part]::after,
           .lyrics-word[data-yk-word] [data-yk-part] *::before, .lyrics-word[data-yk-word] [data-yk-part] *::after { content: none !important; }
