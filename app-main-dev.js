@@ -8242,6 +8242,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
           }
           [data-yk-part="future"] { --yk-opacity: 0; }
           [data-yk-part="past"] { --yk-opacity: .78; }
+          [data-yk-line="past"] [data-yk-part="past"] { --yk-opacity: 1; }
           [data-yk-part="active"] { --yk-color: color-mix(in srgb,var(--yk-text),var(--accent,#fff) 15%); }
           .lyrics-container .lyrics-line[data-yk-line] .lyrics-word[data-yk-word] .lyrics-syllable[data-yk-part],
           .lyrics-container .lyrics-line[data-yk-line] .lyrics-word[data-yk-word] .lyrics-syllable[data-yk-part] * {
@@ -8684,13 +8685,13 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         }
         return index >= 0 ? root.querySelector(`#lyrics-line-${index}`) : null;
     }
-    amFollowMargin(height) {
+    amFollowMargin(height, full = this.isBigAmHost()) {
         // The fullscreen edge fade visually clips lines before the physical edge.
-        return this.isBigAmHost() ? height * .08 : Math.min(8, height * .1);
+        return full ? height * .08 : Math.min(8, height * .1);
     }
-    amFollowBounds(container, line) {
+    amFollowBounds(container, line, el = this.amEl) {
         const view = container.getBoundingClientRect();
-        const full = this.isBigAmHost();
+        const full = !!el?.hasAttribute('data-yl-fullscreen') || this.isBigAmHost(el?.parentElement);
         const rectFor = el => {
             // The native spring can translate a line visually after scrollTop has
             // reached its destination. Use the settled geometry in fullscreen.
@@ -8701,8 +8702,8 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             return el.getBoundingClientRect();
         };
         const rect = rectFor(line);
-        const margin = this.amFollowMargin(view.height);
-        const active = this.amEl?.shadowRoot?.querySelectorAll?.('.lyrics-line.active') || [];
+        const margin = this.amFollowMargin(view.height, full);
+        const active = el?.shadowRoot?.querySelectorAll?.('.lyrics-line.active') || [];
         let top = rect.top, bottom = rect.bottom;
         for (const other of active) {
             if (full && other.classList.contains('lyrics-footer')) continue;
@@ -8720,18 +8721,18 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const view = container.getBoundingClientRect();
         return Utils.lyricsBoundsNeedScroll(view, this.amFollowBounds(container, line), this.amFollowMargin(view.height));
     }
-    getFullscreenAmScrollTop(container, line) {
+    getFullscreenAmScrollTop(container, line, el = this.amEl) {
         const view = container.getBoundingClientRect();
-        const bounds = this.amFollowBounds(container, line);
-        const margin = this.amFollowMargin(view.height);
+        const bounds = this.amFollowBounds(container, line, el);
+        const margin = this.amFollowMargin(view.height, true);
         if (line.classList.contains('lyrics-gap') &&
             !Utils.lyricsBoundsNeedScroll(view, bounds, margin)) return container.scrollTop;
 
         const height = container.clientHeight || view.height;
-        const embedded = this.amEl?.parentElement?.id === 'playerEmbedLyricsContent';
-        const centeredKaraoke = embedded && this.karaokeEnabled &&
-            this.amEl?.hasAttribute('data-yl-mini-big') && container.clientWidth >= 760;
-        const topAligned = embedded && this.amEl?.hasAttribute('data-yl-mini-big') && !this.karaokeEnabled;
+        const miniBig = el?.hasAttribute('data-yl-mini-big');
+        const embedded = miniBig || el?.parentElement?.id === 'playerEmbedLyricsContent';
+        const centeredKaraoke = miniBig && this.karaokeEnabled && container.clientWidth >= 760;
+        const topAligned = miniBig && !this.karaokeEnabled;
         const anchor = embedded && !centeredKaraoke ? .36 : .5;
         const lineTop = Number.isFinite(line.offsetTop) && line.offsetHeight > 0
             ? line.offsetTop : container.scrollTop + line.getBoundingClientRect().top - view.top;
@@ -9365,8 +9366,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         }
     }
 
-    syncAmWordTiming(mediaTimeMs, force = false) {
-        const el = this.amEl;
+    syncAmWordTiming(mediaTimeMs, force = false, el = this.amEl, clock = this) {
         // The pinned am-lyrics 1.8.7 renderer starts word effects on the browser
         // timeline at 1x. Its WeakMaps distinguish media-timed effects from UI
         // animations: never change scroll springs, focus, or highlight classes.
@@ -9375,23 +9375,23 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const timing = el.constructor;
         const speed = Number(audio.playbackRate);
         const rate = audio.paused || audio.ended ? 0 : Number.isFinite(speed) && speed > 0 ? speed : 1;
-        const states = this.amWordTimingStates ||= new WeakMap();
+        const states = clock.amWordTimingStates ||= new WeakMap();
         const fullscreen = el.parentElement?.id === 'fullLyricsContent';
         const mini = el.hasAttribute('data-yl-mini-big');
         const indexed = Array.isArray(el.activeLineIndices) && typeof el._getLineElement === 'function';
         const scoped = mini || (fullscreen && indexed);
         // Word animations run on the browser clock between timing corrections.
         if (mini) {
-            const now = performance.now(), last = this._miniWordClock;
+            const now = performance.now(), last = clock._miniWordClock;
             if (!force && last?.el === el && last.rate === rate && now - last.at < 80 &&
                 Math.abs(mediaTimeMs - last.media - (now - last.at) * rate) < 180) return;
-            this._miniWordClock = {el,rate,at:now,media:mediaTimeMs};
+            clock._miniWordClock = {el,rate,at:now,media:mediaTimeMs};
         }
-        let scope = this.amWordTimingScope;
+        let scope = clock.amWordTimingScope;
         let animations;
         if (scoped) {
             if (scope?.el !== el || scope.container !== container || scope.lines !== el.cachedLineArray) {
-                scope = this.amWordTimingScope = { el, container, lines: el.cachedLineArray, running: new Set() };
+                scope = clock.amWordTimingScope = { el, container, lines: el.cachedLineArray, running: new Set() };
             }
             const active = new Set(indexed ? el.activeLineIndices.map(index => el._getLineElement(index)) : container.querySelectorAll('.lyrics-line.active'));
             if (mini && el.currentPrimaryActiveLine) active.add(el.currentPrimaryActiveLine);
@@ -9402,7 +9402,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             }
             scope.running.clear();
         } else {
-            this.amWordTimingScope = null;
+            clock.amWordTimingScope = null;
             animations = container.getAnimations({ subtree: true });
         }
         for (const animation of animations) {
@@ -12008,7 +12008,7 @@ const LyricsPopout = (function () {
     .pip-header-action { flex:none; padding:4px 8px; color:var(--pip-ink);
       background:var(--layout-inset-surface,#ffffff0d); border:1px solid var(--layout-edge,#ffffff26);
       border-radius:20px; cursor:pointer; font:inherit; font-size:11px; }
-    .pip-header-action:hover,.pip-header-action[aria-pressed="false"] { background:var(--layout-hover,#ffffff16); }
+    .pip-header-action:hover,.pip-header-action[aria-expanded="true"] { background:var(--layout-hover,#ffffff16); }
     .pip-body { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; }
     .pip-list-mode { position:relative; flex:1; min-height:0; overflow:hidden; padding-inline:8px; }
     .pip-list-mode > am-lyrics { width:100%; height:100%; display:block; background:transparent; font-family:inherit; }
@@ -12033,6 +12033,7 @@ const LyricsPopout = (function () {
     .pip-ctrl-btn { display:grid; place-items:center; width:30px; height:30px; flex:none; border:0;
       border-radius:50%; color:var(--pip-muted); background:transparent; cursor:pointer; }
     .pip-ctrl-btn:hover { color:var(--pip-ink); background:var(--layout-hover,#ffffff16); }
+    .pip-ctrl-btn[aria-pressed="true"] { color:var(--accent,var(--pip-ink)); }
     .pip-ctrl-btn.play-pause { background:var(--layout-fill,#fff); color:var(--bg-primary,#222); width:36px; height:36px; }
     button:focus-visible { outline:2px solid var(--pip-ink); outline-offset:2px; }
     body.pip-compact .pip-header { padding:8px 10px; }
@@ -12048,7 +12049,7 @@ const LyricsPopout = (function () {
     next: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="5 4 15 12 5 20 5 4"></polygon><rect x="17" y="4" width="2" height="16"></rect></svg>`,
     play: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`,
     pause: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>`,
-    repeat: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">   <polyline points="17 1 21 5 17 9"></polyline>   <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>   <polyline points="7 23 3 19 7 15"></polyline>   <path d="M21 13v2a4 4 0 0 1-4 4H3"></path> </svg>`,
+    repeat: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">   <polyline points="17 1 21 5 17 9"></polyline>   <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>   <polyline points="7 23 3 19 7 15"></polyline>   <path d="M21 13v2a4 4 0 0 1-4 4H3"></path> <text x="12" y="14" font-size="8" fill="currentColor" stroke="none" text-anchor="middle">1</text></svg>`,
   };
 
   function buildDocument(win) {
@@ -12072,12 +12073,12 @@ const LyricsPopout = (function () {
           <div class="pip-title" id="pipTitle">No track playing</div>
           <div class="pip-artist" id="pipArtist"></div>
         </div>
-        <button class="pip-header-action" id="pipToggleControls" type="button" aria-label="Show playback controls" title="Show playback controls" aria-pressed="true">Controls</button>
+        <button class="pip-header-action" id="pipToggleControls" type="button" aria-label="Show playback controls" title="Show playback controls" aria-expanded="false" aria-controls="pipPlaybackControls">Controls</button>
       </div>
       <div class="pip-body">
         <div class="pip-list-mode" id="pipLyrics"><div class="pip-empty">No lyrics loaded for this track</div></div>
         <button class="pip-resume" id="pipResume" type="button">↓ Resume sync</button>
-        <div class="pip-controls-wrap">
+        <div class="pip-controls-wrap" id="pipPlaybackControls">
           <div class="pip-seek-row">
             <span class="pip-seek-time" id="pipSeekCurrent">0:00</span>
             <div class="pip-seek-bar" id="pipSeekBar">
@@ -12102,7 +12103,7 @@ const LyricsPopout = (function () {
     const controlsToggle = win.document.getElementById('pipToggleControls');
     controlsToggle.addEventListener('click', () => {
       const hidden = win.document.body.classList.toggle('pip-hide-controls');
-      controlsToggle.setAttribute('aria-pressed', String(hidden));
+      controlsToggle.setAttribute('aria-expanded', String(!hidden));
       controlsToggle.setAttribute('aria-label', hidden ? 'Show playback controls' : 'Hide playback controls');
       controlsToggle.title = hidden ? 'Show playback controls' : 'Hide playback controls';
       updateLayoutMode();
@@ -12116,24 +12117,8 @@ const LyricsPopout = (function () {
     win.document.getElementById('pipPlayBtn').addEventListener('click', () => {
       if (typeof togglePlay === 'function') togglePlay();
     });
-    win.document.getElementById('pipRepeatBtn').addEventListener('click', () => {
-      if (typeof togglePlay === 'function') {toggleRepeat();
-      const btn = win.document.getElementById('pipRepeatBtn');
-      if (!btn) return;
-
-      const svgBase = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path>`;
-      const oneTag = `<text x="12" y="14" font-size="8" fill="currentColor" stroke="none" text-anchor="middle" font-weight="bold">1</text>`;
-
-      btn.style.color = repeatMode === 'off' ? 'var(--text-secondary)' : 'var(--accent-secondary)';
-      btn.innerHTML = repeatMode === 'one' ? svgBase + oneTag + '</svg>' : svgBase + '</svg>';
-      }
-    });
-    win.document.getElementById('pipShuffleBtn').addEventListener('click', () => {
-      if (typeof togglePlay === 'function') {toggleShuffle();
-      const btn = win.document.getElementById('pipShuffleBtn');
-      if (btn) btn.style.color = isShuffle ? 'var(--accent-secondary)' : 'var(--text-secondary)';
-      }
-    });
+    win.document.getElementById('pipRepeatBtn').addEventListener('click', toggleRepeat);
+    win.document.getElementById('pipShuffleBtn').addEventListener('click', toggleShuffle);
 
     // Seek bar: click-to-seek and drag-to-scrub.
     const seekBar = win.document.getElementById('pipSeekBar');
@@ -12177,8 +12162,9 @@ const LyricsPopout = (function () {
     const pct = Math.max(0, Math.min(100, ratio * 100));
     fill.style.width = pct + '%';
     if (thumb) thumb.style.left = pct + '%';
-    if (cur) cur.textContent = formatPipTime(audio.currentTime);
-    if (dur) dur.textContent = formatPipTime(duration);
+    const elapsed = formatPipTime(audio.currentTime), total = formatPipTime(duration);
+    if (cur && cur.textContent !== elapsed) cur.textContent = elapsed;
+    if (dur && dur.textContent !== total) dur.textContent = total;
   }
 
   function formatPipTime(seconds) {
@@ -12195,14 +12181,29 @@ const LyricsPopout = (function () {
     if (!pipWindow) return;
     const compact = pipWindow.innerWidth < COMPACT_WIDTH || pipWindow.innerHeight < COMPACT_HEIGHT;
     pipWindow.document.body.classList.toggle('pip-compact', compact);
-    if (pipAm) { stylePipAm(pipAm, true); retargetPipLine(pipAm); }
+    if (pipAm) stylePipAm(pipAm, true);
   }
 
-  function syncPlayButton() {
-    if (!pipWindow) return;
-    const btn = pipWindow.document.getElementById('pipPlayBtn');
-    if (!btn) return;
-    btn.innerHTML = ((typeof isPlaying1 !== 'undefined' && isPlaying1) || (typeof isPlaying2 !== 'undefined' && isPlaying2)) ? ICONS.pause : ICONS.play;
+  function syncPlaybackControls() {
+    const doc = pipWindow?.document;
+    if (!doc) return;
+    const play = doc.getElementById('pipPlayBtn');
+    const label = audio.paused ? 'Play' : 'Pause';
+    if (play.title !== label) {
+      play.title = label;
+      play.innerHTML = audio.paused ? ICONS.play : ICONS.pause;
+    }
+    const shuffle = doc.getElementById('pipShuffleBtn');
+    const pressed = String(isShuffle);
+    if (shuffle.getAttribute('aria-pressed') !== pressed) shuffle.setAttribute('aria-pressed', pressed);
+    const repeat = doc.getElementById('pipRepeatBtn');
+    if (repeat.dataset.mode !== repeatMode) {
+      repeat.dataset.mode = repeatMode;
+      repeat.title = 'Repeat ' + repeatMode;
+      repeat.setAttribute('aria-pressed', String(repeatMode !== 'off'));
+      const one = repeat.querySelector('text');
+      if (one) one.style.display = repeatMode === 'one' ? '' : 'none';
+    }
   }
 
   function syncTheme() {
@@ -12241,6 +12242,7 @@ const LyricsPopout = (function () {
   let pipSourceRef = null;
   let pipSynced = false;
   let pipLastTime = NaN;
+  let pipWordClock = {};
 
   function getPipSnapshot() {
     const manager = typeof lyricsManager !== 'undefined' ? lyricsManager : null;
@@ -12296,7 +12298,7 @@ const LyricsPopout = (function () {
       if (karaoke && !pipKaraoke) pipKaraoke = new YoutifyKaraoke(el);
       if (!karaoke && pipKaraoke) { pipKaraoke.dispose(); pipKaraoke = null; }
     }
-    if (changed && el.isConnected) retargetPipLine(el);
+    if ((changed || force) && el.isConnected) retargetPipLine(el);
   }
 
   // Keep am-lyrics' own scroll spring; use the same anchors as the mini pane.
@@ -12310,11 +12312,7 @@ const LyricsPopout = (function () {
         el.pendingLayoutOffsets?.clear();
         return;
       }
-      const h = c.clientHeight;
-      const karaoke = !!lyricsManager?.karaokeEnabled;
-      const top = karaoke ? line.offsetTop + line.offsetHeight/2 - h*(c.clientWidth>=760?.5:.36)
-        : line.offsetTop - h*.10;
-      const target = Math.max(0,Math.min(c.scrollHeight-h,top));
+      const target = lyricsManager.getFullscreenAmScrollTop(c, line, el);
       return animate(-target,force,duration,line);
     };
   }
@@ -12335,6 +12333,9 @@ const LyricsPopout = (function () {
     if (!video || !canvas) return;
     if (!canvas.hasAttribute('data-ready') || !canvas.captureStream) {
       video.classList.remove('shown');
+      video.srcObject = null;
+      backdropStream?.getTracks().forEach(track => track.stop());
+      backdropStream = null;
       return;
     }
     if (!backdropStream) {
@@ -12342,9 +12343,6 @@ const LyricsPopout = (function () {
         backdropStream = canvas.captureStream(15);
         video.srcObject = backdropStream;
         video.play().catch(() => {});
-        video.addEventListener('loadeddata', () => {
-          if (canvas.hasAttribute('data-ready')) video.classList.add('shown');
-        },{once:true});
       } catch { return; } // cross-origin artwork or unavailable capture: same app image fallback
     }
     if (video.readyState >= 2) video.classList.add('shown');
@@ -12366,6 +12364,7 @@ const LyricsPopout = (function () {
     pipAm?.remove();
     pipAm = null;
     pipLastTime = NaN;
+    pipWordClock = {};
     pipWindow?.document.getElementById('pipResume')?.classList.remove('show');
   }
 
@@ -12393,11 +12392,13 @@ const LyricsPopout = (function () {
     const manager = typeof lyricsManager !== 'undefined' ? lyricsManager : null;
     if (!el || !manager || !pipSynced) return;
     const t = Math.max(0,Math.round(manager.getLyricsPlaybackSeconds()*1000-(Number(manager.amOffsetMs)||0)));
-    if (Number.isFinite(t) && t !== pipLastTime) {
+    if (!Number.isFinite(t)) return;
+    if (t !== pipLastTime) {
       pipLastTime = t;
       el.currentTime = t;
       pipKaraoke?.update(t,!audio.paused && !audio.seeking);
     }
+    manager.syncAmWordTiming(t, false, el, pipWordClock);
   }
 
   async function mountPipAm(snapshot) {
@@ -12448,12 +12449,11 @@ const LyricsPopout = (function () {
       installPipScroll(el);
       list.replaceChildren(el);
       syncWordTiming();
-      await el.onLyricsLoaded?.(false);
+      await el.onLyricsLoaded();
       await el.updateComplete;
       if (stale()) return;
       stylePipAm(el,true);
       syncWordTiming();
-      retargetPipLine(el);
     } catch (error) {
       if (!stale()) { disposePipAm(); setPipMessage('Could not display lyrics'); console.warn('[Lyrics popout]',error); }
     }
@@ -12477,8 +12477,9 @@ const LyricsPopout = (function () {
     const el = pipAm;
     if (!el) return;
     el.autoScroll = true;
-    clearTimeout(el.userScrollTimeoutId);
-    el.setUserScrolling?.(false);
+    pipWindow.clearTimeout(el.userScrollTimeoutId);
+    el.userScrollTimeoutId = undefined;
+    el.setUserScrolling(false);
     retargetPipLine(el);
     pipWindow?.document.getElementById('pipResume')?.classList.remove('show');
   }
@@ -12489,7 +12490,12 @@ const LyricsPopout = (function () {
     const pause = event => {
       const el = pipAm;
       if (!el || !pipSynced || event.ctrlKey) return;
+      if (el.autoScroll) el.cancelLineScrollAnimation?.();
+      el.pendingLayoutOffsets?.clear();
+      win.clearTimeout(el.userScrollTimeoutId);
+      el.userScrollTimeoutId = undefined;
       el.autoScroll = false;
+      el.setUserScrolling(true);
       resume.classList.add('show');
     };
     list.addEventListener('wheel',pause,{passive:true});
@@ -12511,6 +12517,7 @@ const LyricsPopout = (function () {
     syncTrackInfo();
     syncPipBackdrop();
     const canvas = document.getElementById('bigLyricsLayoutCanvas');
+    pipWindow.document.getElementById('pipBackdropVideo').addEventListener('loadeddata', syncPipBackdrop);
     if (canvas) {
       backdropObserver = new MutationObserver(syncPipBackdrop);
       backdropObserver.observe(canvas,{attributes:true,attributeFilter:['data-ready']});
@@ -12525,7 +12532,7 @@ const LyricsPopout = (function () {
       if (pipWindow !== openingWindow) return;
       pipFailed = true; setPipMessage('Could not load am-lyrics'); console.warn('[Lyrics popout]',error);
     });
-    syncPlayButton();
+    syncPlaybackControls();
     syncSeekBar();
     updateLayoutMode();
 
@@ -12547,7 +12554,7 @@ const LyricsPopout = (function () {
       if (timestamp - lastLyricsTick > 150) {
         lastLyricsTick = timestamp;
         syncLyrics();
-        syncPlayButton();
+        syncPlaybackControls();
       } else {
         syncWordTiming();
       }
