@@ -11930,7 +11930,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
 const LyricsPopout = (function () {
   let pipWindow = null;
-  let lyricsObserver = null;
+  let pipAm = null;
+  let pipReady = false;
+  let pipFailed = false;
+  let pipGeneration = 0;
   let trackObserver = null;
   let themeObserver = null;
 
@@ -11960,145 +11963,70 @@ const LyricsPopout = (function () {
   }
 
   const PIP_STYLES = `
-    @import url('https://fonts.googleapis.com/css2?family=Margarine&display=swap');
-    :root { color-scheme: dark; --pip-ink: #fff; --pip-muted: rgba(255,255,255,.65); }
+    :root { color-scheme: dark; --pip-muted: rgba(255,255,255,.64); }
     * { box-sizing: border-box; }
-    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
-    body {
-      display: flex; flex-direction: column; isolation: isolate;
-      position: relative; background: var(--bg-primary,#17191d);
-      color: var(--pip-ink); font-family: 'Margarine', system-ui, sans-serif;
-      -webkit-font-smoothing: antialiased;
-    }
-    .pip-backdrop {
-      position: absolute; inset: -60px; z-index: -2; pointer-events: none;
-      background: var(--bg-secondary,#292d32) center / cover no-repeat;
-      filter: blur(45px) saturate(1.35) brightness(.76);
-      transform: scale(1.14); opacity: .94;
-      animation: pipAmbient 32s ease-in-out infinite alternate;
-    }
-    @keyframes pipAmbient {
-      from { transform: scale(1.14) translate(-1.5%, -1%); }
-      to { transform: scale(1.3) translate(2%, 2%); }
-    }
-    body::before {
-      content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-      background: linear-gradient(145deg,rgba(12,14,19,.35),rgba(12,14,19,.08) 50%,rgba(12,14,19,.52)),
-        linear-gradient(180deg,rgba(12,14,19,.23),transparent 22%,transparent 76%,rgba(12,14,19,.25));
-    }
-    .pip-header {
-      display: flex; align-items: center; gap: 11px; flex: none;
-      padding: 17px 18px 9px; min-width: 0;
-      -webkit-app-region: drag;
-    }
-    .pip-art {
-      width: 44px; height: 44px; border-radius: 9px; flex: none;
-      background: rgba(255,255,255,.09) center / cover no-repeat;
-      box-shadow: 0 3px 12px rgba(0,0,0,.2);
-      outline: 1px solid rgba(255,255,255,.12); outline-offset: -1px;
-    }
-    .pip-meta { min-width: 0; flex: 1; }
-    .pip-title,.pip-artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .pip-title { font-size: 14px; font-weight: 700; line-height: 1.25; }
-    .pip-artist { font-size: 11px; color: var(--pip-muted); margin-top: 3px; }
-    .pip-header-action {
-      flex: none; width: 33px; height: 33px; border-radius: 50%;
-      display: grid; place-items: center; color: var(--pip-muted);
-      border: 1px solid transparent; background: transparent; cursor: pointer;
-      -webkit-app-region: no-drag;
-    }
-    .pip-header-action:hover,.pip-header-action[aria-pressed="true"] {
-      color: white; background: rgba(255,255,255,.12);
-    }
-    .pip-body { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
-    .pip-line-mode { display: none !important; }
-    .pip-list-mode {
-      position: relative; flex: 1; min-height: 0; overflow: auto;
-      padding: 4px clamp(17px,6vw,36px); scrollbar-width: none;
-      overscroll-behavior: contain; overflow-anchor: none;
-      -webkit-mask-image: linear-gradient(transparent,#000 12%,#000 88%,transparent);
-      mask-image: linear-gradient(transparent,#000 12%,#000 88%,transparent);
-    }
-    .pip-list-mode::-webkit-scrollbar { display: none; }
-    .pip-list-mode.pip-synced:not(:has(.pip-empty))::before,
-    .pip-list-mode.pip-synced:not(:has(.pip-empty))::after {
-      content: ''; display: block; height: var(--pip-spacer, 120px); pointer-events: none;
-    }
-    .pip-list-mode .lyrics-line {
-      display: block; margin: 0; padding: 10px 2px;
-      font-size: clamp(21px,7vw,42px); font-weight: 750;
-      line-height: 1.22; letter-spacing: -.035em; white-space: pre-wrap;
-      overflow-wrap: anywhere; color: white; opacity: .35;
-      transform-origin: left center;
-      transition: opacity .34s ease, transform .34s cubic-bezier(.22,1,.36,1);
-    }
-    .pip-list-mode .lyrics-line.passed { opacity: .30; }
-    .pip-list-mode .lyrics-line.active { opacity: 1; transform: scale(1.015); }
-    .pip-list-mode .lyrics-line.pip-opposite {
-      text-align: right; transform-origin: right center; padding-left: 10%;
-    }
-    .pip-list-mode.pip-duet .lyrics-line:not(.pip-opposite) { padding-right: 10%; }
-    .pip-list-mode:not(.pip-synced) .lyrics-line { opacity: .9; font-weight: 600; }
-    .pip-list-mode.pip-browsing .lyrics-line { opacity: .72; }
-    .pip-list-mode.pip-browsing .lyrics-line.active,
-    .pip-list-mode .lyrics-line.pip-seekable:hover { opacity: 1; }
-    .pip-list-mode .lyrics-line.pip-seekable { cursor: pointer; }
-    .pip-word { color: inherit; }
-    .pip-list-mode .lyrics-line.active .pip-word {
-      color: transparent; -webkit-text-fill-color: transparent;
-      background-image: linear-gradient(to right,
-        #fff 0%,#fff var(--pip-fill,0%),rgba(255,255,255,.42) var(--pip-fill,0%),rgba(255,255,255,.42) 100%);
-      -webkit-background-clip: text; background-clip: text;
-    }
-    .pip-backing,.pip-translation,.pip-romanization {
-      display: block; margin-top: 5px; font-size: .56em;
-      line-height: 1.3; font-weight: 550; letter-spacing: 0; color: rgba(255,255,255,.73);
-    }
-    .pip-backing { font-size: .66em; color: rgba(255,255,255,.64); }
-    .pip-empty {
-      display: grid; place-content: center; height: 100%; padding: 16px;
-      color: var(--pip-muted); font-size: 14px; text-align: center;
-    }
-    .pip-resume {
-      display: none; position: absolute; z-index: 3; bottom: 90px; left: 50%;
-      transform: translateX(-50%); color: #fff; background: rgba(22,22,28,.84);
-      border: 1px solid rgba(255,255,255,.18); border-radius: 100px;
-      padding: 9px 15px; font: 600 12px system-ui,sans-serif; white-space: nowrap;
-      cursor: pointer; backdrop-filter: blur(12px);
-    }
-    .pip-resume.show { display: block; }
-    .pip-controls-wrap {
-      flex: none; padding: 6px 18px 11px;
-      display: flex; flex-direction: column; gap: 4px;
-    }
-    .pip-seek-row { display: flex; align-items: center; gap: 8px; }
-    .pip-seek-time { font: 500 10px system-ui,sans-serif; color: var(--pip-muted); min-width: 28px; font-variant-numeric: tabular-nums; }
-    .pip-seek-duration { text-align: right; }
-    .pip-seek-bar { flex: 1; height: 14px; display: flex; align-items: center; cursor: pointer; touch-action: none; }
-    .pip-seek-track { position: relative; width: 100%; height: 3px; border-radius: 5px; background: rgba(255,255,255,.20); }
-    .pip-seek-fill { position: absolute; inset: 0 auto 0 0; width: 0%; border-radius: inherit; background: rgba(255,255,255,.92); }
-    .pip-seek-thumb { position: absolute; top: 50%; left: 0; width: 9px; height: 9px; border-radius: 50%; background: white; transform: translate(-50%,-50%); opacity: 0; }
-    .pip-seek-bar:is(:hover,.dragging) .pip-seek-thumb { opacity: 1; }
-    .pip-controls { display: flex; justify-content: center; align-items: center; gap: clamp(7px,4vw,22px); }
-    .pip-ctrl-btn { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border: 0; border-radius: 50%; background: transparent; color: var(--pip-muted); cursor: pointer; }
-    .pip-ctrl-btn:hover { background: rgba(255,255,255,.12); color: white; }
-    .pip-ctrl-btn.play-pause { width: 39px; height: 39px; color: #202126; background: #fff; }
-    .pip-ctrl-btn.play-pause:hover { background: rgba(255,255,255,.85); }
-    button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
-    body.pip-hide-controls .pip-controls-wrap { display: none; }
-    body.pip-hide-controls .pip-resume { bottom: 15px; }
-    body.pip-compact .pip-header { padding: 9px 11px 5px; gap: 8px; }
-    body.pip-compact .pip-art { width: 32px; height: 32px; }
-    body.pip-compact .pip-title { font-size: 12px; }
-    body.pip-compact .pip-artist { font-size: 10px; }
-    body.pip-compact .pip-list-mode .lyrics-line { font-size: clamp(16px,6.5vw,24px); padding-block: 7px; }
-    body.pip-compact .pip-controls-wrap { padding: 2px 9px 6px; }
-    body.pip-compact .pip-ctrl-btn { width: 28px; height: 28px; }
-    body.pip-compact .pip-ctrl-btn.play-pause { width: 32px; height: 32px; }
-    @media (prefers-reduced-motion: reduce) {
-      .pip-backdrop { animation: none; }
-      .pip-list-mode .lyrics-line { transition: none; }
-    }
+    html,body { margin:0; width:100%; height:100%; overflow:hidden; }
+    body { display:flex; flex-direction:column; isolation:isolate; position:relative;
+      background:var(--bg-primary,#202226); color:white;
+      font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+    .pip-backdrop { position:absolute; inset:-48px; z-index:-2; pointer-events:none;
+      background:var(--bg-secondary,#353943) center/cover no-repeat;
+      filter:blur(42px) saturate(1.25) brightness(.83); transform:scale(1.15); }
+    body::before { content:''; position:absolute; inset:0; z-index:-1; pointer-events:none;
+      background:linear-gradient(150deg,rgba(12,14,20,.18),rgba(12,14,20,.08) 40%,rgba(12,14,20,.42)),
+        linear-gradient(180deg,rgba(12,14,20,.24),transparent 20%,transparent 77%,rgba(12,14,20,.19)); }
+    .pip-header { display:flex; align-items:center; gap:10px; padding:14px 15px 12px; flex:none; min-width:0; }
+    .pip-art { width:38px; height:38px; flex:none; border-radius:7px;
+      background:rgba(255,255,255,.1) center/cover no-repeat; }
+    .pip-meta { min-width:0; flex:1; }
+    .pip-title,.pip-artist { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .pip-title { font-size:13px; font-weight:650; line-height:1.3; }
+    .pip-artist { font-size:11px; color:var(--pip-muted); margin-top:2px; }
+    .pip-header-action { display:grid; place-items:center; flex:none; width:32px; height:32px;
+      color:var(--pip-muted); background:transparent; border:0; border-radius:50%; cursor:pointer; }
+    .pip-header-action:hover,.pip-header-action[aria-pressed="true"] { color:white; background:rgba(255,255,255,.13); }
+    .pip-body { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; }
+    .pip-list-mode { position:relative; flex:1; min-height:0; overflow:hidden; }
+    .pip-list-mode > am-lyrics { width:100%; height:100%; display:block; background:transparent; }
+    .pip-empty { position:absolute; inset:0; display:grid; place-content:center; padding:20px;
+      color:var(--pip-muted); font-size:13px; text-align:center; }
+    .pip-resume { display:none; position:absolute; z-index:3; bottom:85px; left:50%; transform:translateX(-50%);
+      padding:8px 12px; border-radius:30px; background:rgba(20,20,25,.8); color:white;
+      border:1px solid rgba(255,255,255,.17); font:600 11px system-ui; cursor:pointer; white-space:nowrap; }
+    .pip-resume.show { display:block; }
+    body.pip-hide-controls .pip-resume { bottom:14px; }
+    .pip-controls-wrap { flex:none; padding:3px 15px 10px; }
+    body.pip-hide-controls .pip-controls-wrap { display:none; }
+    .pip-seek-row { display:flex; align-items:center; gap:7px; margin-bottom:5px; }
+    .pip-seek-time { min-width:28px; font-size:10px; color:var(--pip-muted); font-variant-numeric:tabular-nums; }
+    .pip-seek-duration { text-align:right; }
+    .pip-seek-bar { flex:1; height:14px; display:flex; align-items:center; cursor:pointer; touch-action:none; }
+    .pip-seek-track { position:relative; width:100%; height:3px; border-radius:5px; background:rgba(255,255,255,.2); }
+    .pip-seek-fill { position:absolute; inset:0 auto 0 0; width:0%; border-radius:inherit; background:white; }
+    .pip-seek-thumb { position:absolute; top:50%; left:0; width:9px; height:9px; border-radius:50%; background:white; transform:translate(-50%,-50%); opacity:0; }
+    .pip-seek-bar:is(:hover,.dragging) .pip-seek-thumb { opacity:1; }
+    .pip-controls { display:flex; justify-content:center; align-items:center; gap:clamp(5px,4vw,18px); }
+    .pip-ctrl-btn { display:grid; place-items:center; width:30px; height:30px; flex:none; border:0;
+      border-radius:50%; color:var(--pip-muted); background:transparent; cursor:pointer; }
+    .pip-ctrl-btn:hover { color:white; background:rgba(255,255,255,.12); }
+    .pip-ctrl-btn.play-pause { background:white; color:#222; width:36px; height:36px; }
+    button:focus-visible { outline:2px solid white; outline-offset:2px; }
+    body.pip-compact .pip-header { padding:8px 10px; }
+    body.pip-compact .pip-art { width:30px; height:30px; }
+    body.pip-compact .pip-title { font-size:11px; }
+    body.pip-compact .pip-artist { font-size:10px; }
+    body.pip-compact .pip-controls-wrap { padding:2px 8px 5px; }
+  `;
+  const PIP_AM_STYLE = `
+    .skeleton-line,.lyrics-header { display:none !important; }
+    .lyrics-footer { visibility:hidden !important; pointer-events:none !important; }
+    .lyrics-container { box-sizing:border-box; padding-top:10px !important; padding-bottom:26px !important;
+      mask-image:linear-gradient(transparent,#000 8%,#000 88%,transparent); }
+    .lyrics-line:not(.active,.pre-active,.lyrics-gap) { filter:blur(.035em); }
+    .lyrics-container:is(.user-scrolling,.touch-scrolling,.wheel-scrolling) .lyrics-line { filter:none !important; }
+    .lyrics-container.is-unsynced { mask-image:none; }
+    .lyrics-container.is-unsynced .lyrics-line { filter:none !important; }
+    .lyrics-line { letter-spacing:-.035em; }
   `;
 
   const ICONS = {
@@ -12120,7 +12048,8 @@ const LyricsPopout = (function () {
     style.textContent = PIP_STYLES;
     win.document.head.appendChild(style);
 
-    win.document.title = 'Lyrics';
+    win.document.title = 'Youtify Lyrics';
+    win.document.body.classList.add('pip-hide-controls');
     win.document.body.innerHTML = `
       <div class="pip-backdrop" id="pipBackdrop"></div>
       <div class="pip-header">
@@ -12129,12 +12058,9 @@ const LyricsPopout = (function () {
           <div class="pip-title" id="pipTitle">No track playing</div>
           <div class="pip-artist" id="pipArtist"></div>
         </div>
-        <button class="pip-header-action" id="pipToggleControls" type="button" aria-label="Hide playback controls" title="Hide playback controls" aria-pressed="false"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="2" fill="currentColor" stroke="none"/></svg></button>
+        <button class="pip-header-action" id="pipToggleControls" type="button" aria-label="Show playback controls" title="Show playback controls" aria-pressed="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="2" fill="currentColor" stroke="none"/></svg></button>
       </div>
       <div class="pip-body">
-        <div class="pip-line-mode" id="pipLineMode" style="display:none;">
-          <div class="pip-current-line" id="pipCurrentLine"></div>
-        </div>
         <div class="pip-list-mode" id="pipLyrics"><div class="pip-empty">No lyrics loaded for this track</div></div>
         <button class="pip-resume" id="pipResume" type="button">↓ Resume sync</button>
         <div class="pip-controls-wrap">
@@ -12255,9 +12181,7 @@ const LyricsPopout = (function () {
     if (!pipWindow) return;
     const compact = pipWindow.innerWidth < COMPACT_WIDTH || pipWindow.innerHeight < COMPACT_HEIGHT;
     pipWindow.document.body.classList.toggle('pip-compact', compact);
-    const list = pipWindow.document.getElementById('pipLyrics');
-    if (list) list.style.setProperty('--pip-spacer', Math.round(list.clientHeight * .5) + 'px');
-    centerPipLine(true);
+    if (pipAm) stylePipAm(pipAm);
   }
 
   function syncPlayButton() {
@@ -12298,235 +12222,186 @@ const LyricsPopout = (function () {
     }
   }
 
-  function hasRealTiming() {
-    return typeof lyricsManager !== 'undefined' && lyricsManager
-      && lyricsManager.hasSyncedLyrics()
-      && !!lyricsManager.parsedLines?.length;
-  }
-
   let pipTrackKey = null;
   let pipSourceRef = null;
-  let pipRows = [];
-  let pipActiveIndex = -2;
-  let pipSyncPaused = false;
   let pipSynced = false;
+  let pipLastTime = NaN;
 
-  // Take the real am-lyrics word/syllable data whenever it's available.
-  // Do not mount another am-lyrics custom element or start a second lyric fetch.
   function getPipSnapshot() {
     const manager = typeof lyricsManager !== 'undefined' ? lyricsManager : null;
     const track = typeof queue !== 'undefined' ? queue?.[currentTrackIndex] : null;
     const key = manager && track ? manager.getLyricsTrackId(track) : null;
     if (!key || !manager || (manager.amActive && manager.amTrackKey && manager.amTrackKey !== key)) {
-      return { key: key || '', source: null, synced: false, loading: !!manager?.isFetching };
+      return { key: key || '', source: null, loading: !!manager?.isFetching };
     }
-    const live = manager.amActive && manager.amTrackKey === key
-      && Array.isArray(manager.amEl?.lyrics) && manager.amEl.lyrics.length
-      ? manager.amEl.lyrics : null;
-    const saved = manager.cache?.get(key)?.amData?.lines;
-    const raw = live || (manager.currentSource === 'amlyrics' &&
-      Array.isArray(saved) && saved.length && manager.parsedLines?.length ? saved : null);
-    return {
-      key,
-      source: raw || manager.parsedLines || null,
-      raw: !!raw,
-      synced: !!manager.hasSyncedLyrics(),
-      loading: !!manager.isFetching
+    const live = manager.amActive && manager.amTrackKey === key && manager.amEl?.lyrics?.length ? manager.amEl : null;
+    const saved = manager.cache?.get(key)?.amData;
+    const raw = live?.lyrics || (manager.currentSource === 'amlyrics' && manager.parsedLines?.length ? saved?.lines : null);
+    return { key, source: raw || manager.parsedLines || null, raw: !!raw,
+      synced: !!manager.hasSyncedLyrics(), loading: !!manager.isFetching,
+      provider: live?.lyricsSource || saved?.source || manager.currentSource || 'Saved',
+      writers: live?.songwriters || saved?.songwriters || '', duration: Number(track.duration) || Number(audio.duration) || 0 };
+  }
+
+  function stylePipAm(el) {
+    const size = 'clamp(18px, 7.3vw, 42px)';
+    const vars = {
+      '--lyplus-font-size-base': size, '--am-lyrics-compact-font-size': size, '--am-lyrics-wide-font-size': size,
+      '--am-lyrics-line-spacing': 'clamp(13px, 4.5vw, 25px)',
+      '--am-lyrics-compact-line-spacing': 'clamp(13px, 4.5vw, 25px)',
+      '--am-lyrics-wide-line-spacing': 'clamp(13px, 4.5vw, 25px)',
+      '--am-lyrics-inline-padding': 'clamp(12px, 4.5vw, 24px)', '--lyplus-padding-line': '4px',
+      '--am-lyrics-highlight-color': '#fff', '--lyplus-text-primary': '#fff',
+      '--lyplus-text-secondary': 'rgba(255,255,255,.48)', '--word-inactive-color': 'rgba(255,255,255,.48)',
+      '--word-wipe-color': '#fff', '--am-lyrics-highlight-surface': 'transparent',
+      '--lyrics-scroll-padding-top': '25%', '--am-lyrics-line-height': '1.22'
     };
+    for (const [key,value] of Object.entries(vars)) el.style.setProperty(key,value);
   }
 
-  function makePipRows(snapshot) {
-    if (!Array.isArray(snapshot.source)) return [];
-    return snapshot.source.filter(line => line && !line.background).map(line => {
-      const parts = Array.isArray(line.text) ? line.text : null;
-      const text = parts ? parts.map(s => s?.text || '').join('') : String(line.text || '');
-      if (!text.trim()) return null;
-      const begin = Number(snapshot.raw ? line.timestamp : line.startMs);
-      const end = Number(snapshot.raw ? line.endtime : begin + Number(line.durMs || 3000));
-      const wordSynced = !!(snapshot.raw && parts && parts.length > 1 &&
-        (line.isWordSynced === true ||
-          (line.isWordSynced !== false && parts.some(p => Number(p?.timestamp) > 0) &&
-            !parts.every(p => p?.lineSynced))));
-      const words = wordSynced ? parts.map(p => ({
-        text: String(p?.text || ''),
-        start: Number(p?.timestamp),
-        end: Number(p?.endtime)
-      })) : null;
-      const backing = snapshot.raw && Array.isArray(line.backgroundText)
-        ? line.backgroundText.map(p => p?.text || '').join('').trim() : '';
-      return {
-        text, start: Number.isFinite(begin) ? begin : 0,
-        end: Number.isFinite(end) ? end : 0, words, backing,
-        opposite: !!(snapshot.raw && (line.alignment === 'end' || (line.alignment === undefined && line.oppositeTurn))),
-        translation: snapshot.raw && typeof line.translation === 'string' && line.translation.trim() !== text.trim() ? line.translation : '',
-        romanization: snapshot.raw && typeof line.romanizedText === 'string' && line.romanizedText.trim() !== text.trim() ? line.romanizedText : '',
-        element: null, wordElements: []
-      };
-    }).filter(Boolean);
-  }
-
-  function centerPipLine(force) {
-    if (!pipWindow || pipSyncPaused || !pipSynced || pipActiveIndex < 0) return;
-    const list = pipWindow.document.getElementById('pipLyrics');
-    const line = pipRows[pipActiveIndex]?.element;
-    if (!list || !line) return;
-    const target = Math.max(0, line.offsetTop - (list.clientHeight - line.offsetHeight) / 2);
-    if (!force && Math.abs(list.scrollTop - target) < Math.max(22, list.clientHeight * .14)) return;
-    const reduceMotion = pipWindow.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    list.scrollTo({ top: target, behavior: (force || reduceMotion) ? 'auto' : 'smooth' });
-  }
-
-  function syncLyrics() {
-    if (!pipWindow) return;
-    const doc = pipWindow.document;
-    const list = doc.getElementById('pipLyrics');
-    const single = doc.getElementById('pipLineMode');
+  function setPipMessage(message) {
+    const list = pipWindow?.document.getElementById('pipLyrics');
     if (!list) return;
-    if (single) single.style.display = 'none';
-    const snapshot = getPipSnapshot();
-    if (snapshot.key !== pipTrackKey || snapshot.source !== pipSourceRef) {
-      const changedTrack = snapshot.key !== pipTrackKey;
-      pipTrackKey = snapshot.key;
-      pipSourceRef = snapshot.source;
-      pipSynced = snapshot.synced;
-      pipRows = makePipRows(snapshot);
-      pipActiveIndex = -2;
-      if (changedTrack) pipSyncPaused = false;
-      const fragment = doc.createDocumentFragment();
-      for (let i = 0; i < pipRows.length; i++) {
-        const row = pipRows[i];
-        const element = doc.createElement('div');
-        element.className = 'lyrics-line';
-        element.dir = 'auto';
-        element.classList.toggle('pip-opposite', row.opposite);
-        element.dataset.index = String(i);
-        if (snapshot.synced) {
-          element.classList.add('pip-seekable');
-          element.title = 'Click to seek';
-        }
-        if (row.words) {
-          for (const word of row.words) {
-            const span = doc.createElement('span');
-            span.className = 'pip-word';
-            span.textContent = word.text;
-            element.appendChild(span);
-            row.wordElements.push(span);
-          }
-        } else {
-          element.textContent = row.text;
-        }
-        if (row.backing) {
-          const backing = doc.createElement('small');
-          backing.className = 'pip-backing';
-          backing.textContent = row.backing;
-          element.appendChild(backing);
-        }
-        for (const [kind, value] of [['romanization', row.romanization], ['translation', row.translation]]) {
-          if (!value) continue;
-          const detail = doc.createElement('small');
-          detail.className = 'pip-' + kind;
-          detail.dir = 'auto';
-          detail.textContent = value;
-          element.appendChild(detail);
-        }
-        row.element = element;
-        fragment.appendChild(element);
-      }
-      if (!pipRows.length) {
-        const empty = doc.createElement('div');
-        empty.className = 'pip-empty';
-        empty.textContent = snapshot.loading ? 'Loading lyrics...' : 'No lyrics loaded for this track';
-        fragment.appendChild(empty);
-      }
-      list.classList.toggle('pip-synced', snapshot.synced);
-      list.classList.toggle('pip-duet', pipRows.some(row => row.opposite) && pipRows.some(row => !row.opposite));
-      list.classList.toggle('pip-browsing', pipSyncPaused);
-      list.replaceChildren(fragment);
-      if (changedTrack) list.scrollTop = 0;
-      updateLayoutMode();
-      doc.getElementById('pipResume')?.classList.toggle('show', pipSyncPaused);
-    }
-    // Loading may finish with no result and no change to the parsed array.
-    if (!pipRows.length) {
-      const empty = list.querySelector('.pip-empty');
-      if (empty) empty.textContent = snapshot.loading ? 'Loading lyrics...' : 'No lyrics loaded for this track';
-    }
-    pipSynced = snapshot.synced;
-    syncWordTiming();
+    let empty = list.querySelector('.pip-empty');
+    if (!empty) { empty = list.ownerDocument.createElement('div'); empty.className = 'pip-empty'; list.replaceChildren(empty); }
+    if (empty.textContent !== message) empty.textContent = message;
+  }
+
+  function disposePipAm() {
+    ++pipGeneration;
+    pipAm?.fetchAbortController?.abort();
+    pipAm?.remove();
+    pipAm = null;
+    pipLastTime = NaN;
+    pipWindow?.document.getElementById('pipResume')?.classList.remove('show');
+  }
+
+  function loadPipAm(win) {
+    if (win.customElements.get('am-lyrics')) return Promise.resolve();
+    return new Promise((resolve,reject) => {
+      const script = win.document.createElement('script');
+      script.type = 'module';
+      script.src = AM_LYRICS_URL;
+      let timeout;
+      const finish = error => {
+        clearTimeout(timeout);
+        script.onerror = null;
+        if (error) reject(error); else resolve();
+      };
+      timeout = setTimeout(() => finish(new Error('am-lyrics load timed out')), 10000);
+      script.onerror = () => finish(new Error('am-lyrics module could not load'));
+      win.customElements.whenDefined('am-lyrics').then(() => finish());
+      win.document.head.appendChild(script);
+    });
   }
 
   function syncWordTiming() {
-    if (!pipWindow || !pipRows.length) return;
+    const el = pipAm;
     const manager = typeof lyricsManager !== 'undefined' ? lyricsManager : null;
-    if (!manager) return;
-    const offset = pipSynced ? (Number(manager.amOffsetMs) || 0) : 0;
-    const ms = Math.max(0, Number(manager.getLyricsPlaybackSeconds()) * 1000 - offset);
-    if (!Number.isFinite(ms)) return;
-    let index = -1;
-    if (pipSynced) {
-      let lo = 0, hi = pipRows.length - 1;
-      while (lo <= hi) {
-        const mid = (lo + hi) >>> 1;
-        if (pipRows[mid].start <= ms) { index = mid; lo = mid + 1; }
-        else hi = mid - 1;
-      }
+    if (!el || !manager || !pipSynced) return;
+    const t = Math.max(0,Math.round(manager.getLyricsPlaybackSeconds()*1000-(Number(manager.amOffsetMs)||0)));
+    if (Number.isFinite(t) && t !== pipLastTime) {
+      pipLastTime = t;
+      el.currentTime = t;
     }
-    if (index !== pipActiveIndex) {
-      pipActiveIndex = index;
-      for (let i = 0; i < pipRows.length; i++) {
-        pipRows[i].element?.classList.toggle('active', i === index);
-        pipRows[i].element?.classList.toggle('passed', index >= 0 && i < index);
+  }
+
+  async function mountPipAm(snapshot) {
+    const win = pipWindow, manager = lyricsManager;
+    const list = win?.document.getElementById('pipLyrics');
+    if (!win || !list || !pipReady) return;
+    disposePipAm();
+    const generation = pipGeneration;
+    const stale = () => pipWindow !== win || pipGeneration !== generation;
+    try {
+      const data = manager.toAmDisplayData({
+        source: snapshot.synced ? 'saved-amlyrics' : 'saved-amlyrics-text',
+        duration: snapshot.duration,
+        ...(snapshot.raw ? { amData: { version:1, lines:snapshot.source, unsynced:!snapshot.synced, source:snapshot.provider, songwriters:snapshot.writers } } : { parsedLines:snapshot.source })
+      });
+      if (!data.lines.length) { setPipMessage('No lyrics available'); return; }
+      const el = win.document.createElement('am-lyrics');
+      // Override before connection: the popout never requests lyrics or alternatives.
+      el.fetchLyrics = () => Promise.resolve();
+      el.noAutoAlternates = true;
+      el.autoScroll = true;
+      el.interpolate = true;
+      el.noBlur = true;
+      el.fontFamily = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      el.highlightColor = '#ffffff';
+      el.isLoading = false;
+      el.lyrics = data.lines;
+      el.lyricsSource = snapshot.provider;
+      el.songwriters = snapshot.writers;
+      el.cachedIsUnsynced = data.unsynced;
+      el.availableSources = [{ lines:data.lines,source:snapshot.provider,songwriters:snapshot.writers }];
+      el.currentSourceIndex = 0;
+      el.hasFetchedAllProviders = true;
+      el.showRomanization = data.lines.some(line => line.romanizedText || line.text?.some(word => word.romanizedText));
+      el.showTranslation = data.lines.some(line => line.translation);
+      stylePipAm(el);
+      el.addEventListener('line-click', event => {
+        if (stale() || el.cachedIsUnsynced) return;
+        const clicked = event.composedPath?.().find(node => node?.classList?.contains('lyrics-line'));
+        const time = Number(event.detail?.timestamp ?? clicked?.dataset?.startTime);
+        if (!Number.isFinite(time) || time < 0) return;
+        const seconds = Math.max(0,(time+(Number(manager.amOffsetMs)||0))/1000);
+        audio.currentTime = Number.isFinite(audio.duration) ? Math.min(seconds,audio.duration) : seconds;
+        resumePipFollow();
+        syncWordTiming();
+      });
+      pipAm = el;
+      list.replaceChildren(el);
+      syncWordTiming();
+      await el.onLyricsLoaded?.(false);
+      await el.updateComplete;
+      if (stale()) return;
+      if (el.shadowRoot && !el.shadowRoot.querySelector('#pip-am-style')) {
+        const style = win.document.createElement('style');
+        style.id = 'pip-am-style'; style.textContent = PIP_AM_STYLE; el.shadowRoot.appendChild(style);
       }
-      centerPipLine(false);
+      syncWordTiming();
+      el.scrollToActiveLineYouLy?.();
+    } catch (error) {
+      if (!stale()) { disposePipAm(); setPipMessage('Could not display lyrics'); console.warn('[Lyrics popout]',error); }
     }
-    const active = pipRows[index];
-    if (!active?.words?.length) return;
-    active.words.forEach((word, i) => {
-      const el = active.wordElements[i];
-      if (!el) return;
-      const duration = Number(word.end) - Number(word.start);
-      const fill = !Number.isFinite(word.start) ? 0 :
-        duration > 0 ? Math.max(0, Math.min(100, (ms - word.start) / duration * 100)) :
-        ms >= word.start ? 100 : 0;
-      const percent = fill.toFixed(1) + '%';
-      if (el.style.getPropertyValue('--pip-fill') !== percent) el.style.setProperty('--pip-fill', percent);
-    });
+  }
+
+  function syncLyrics() {
+    if (!pipWindow || !pipReady || pipFailed) return;
+    const snapshot = getPipSnapshot();
+    if (snapshot.key !== pipTrackKey || snapshot.source !== pipSourceRef || snapshot.synced !== pipSynced) {
+      pipTrackKey = snapshot.key; pipSourceRef = snapshot.source; pipSynced = snapshot.synced;
+      if (snapshot.source?.length) void mountPipAm(snapshot);
+      else { disposePipAm(); setPipMessage(snapshot.loading ? 'Loading lyrics…' : 'No lyrics available'); }
+    } else if (!pipAm && !snapshot.source?.length) {
+      setPipMessage(snapshot.loading ? 'Loading lyrics…' : 'No lyrics available');
+    }
+    syncWordTiming();
+  }
+
+  function resumePipFollow() {
+    const el = pipAm;
+    if (!el) return;
+    el.autoScroll = true;
+    clearTimeout(el.userScrollTimeoutId);
+    el.setUserScrolling?.(false);
+    el.scrollToActiveLineYouLy?.();
+    pipWindow?.document.getElementById('pipResume')?.classList.remove('show');
   }
 
   function initPipLyricsInteractions(win) {
     const list = win.document.getElementById('pipLyrics');
     const resume = win.document.getElementById('pipResume');
-    if (!list || !resume) return;
-    function pauseFollow() {
-      if (!pipSynced) return;
-      pipSyncPaused = true;
-      list.classList.add('pip-browsing');
+    const pause = event => {
+      const el = pipAm;
+      if (!el || !pipSynced || event.ctrlKey) return;
+      el.autoScroll = false;
       resume.classList.add('show');
-    }
-    list.addEventListener('wheel', pauseFollow, { passive: true });
-    list.addEventListener('touchstart', pauseFollow, { passive: true });
-    list.addEventListener('pointerdown', pauseFollow);
-    list.addEventListener('click', e => {
-      const line = e.target.closest('.lyrics-line[data-index]');
-      if (!line || !pipSynced) return;
-      const manager = typeof lyricsManager !== 'undefined' ? lyricsManager : null;
-      const row = pipRows[Number(line.dataset.index)];
-      if (!row || !manager || typeof audio === 'undefined') return;
-      const time = Math.max(0, (row.start + (Number(manager.amOffsetMs) || 0)) / 1000);
-      audio.currentTime = Number.isFinite(audio.duration) ? Math.min(time, audio.duration) : time;
-      pipSyncPaused = false;
-      list.classList.remove('pip-browsing');
-      resume.classList.remove('show');
-      syncWordTiming();
-      centerPipLine(true);
-    });
-    resume.addEventListener('click', () => {
-      pipSyncPaused = false;
-      list.classList.remove('pip-browsing');
-      resume.classList.remove('show');
-      syncWordTiming();
-      centerPipLine(true);
-    });
+    };
+    list.addEventListener('wheel',pause,{passive:true});
+    list.addEventListener('touchmove',pause,{passive:true});
+    resume.addEventListener('click',resumePipFollow);
   }
 
   async function open() {
@@ -12537,22 +12412,25 @@ const LyricsPopout = (function () {
       return false;
     }
 
-    pipWindow = await documentPictureInPicture.requestWindow({ width: 360, height: 560 });
+    pipWindow = await documentPictureInPicture.requestWindow({ width: 340, height: 540 });
     buildDocument(pipWindow);
     initPipLyricsInteractions(pipWindow);
     syncTrackInfo();
-    syncLyrics();
+    setPipMessage('Loading lyrics renderer…');
+    const openingWindow = pipWindow;
+    pipReady = false; pipFailed = false;
+    loadPipAm(openingWindow).then(() => {
+      if (pipWindow !== openingWindow) return;
+      pipReady = true; syncLyrics();
+    }).catch(error => {
+      if (pipWindow !== openingWindow) return;
+      pipFailed = true; setPipMessage('Could not load am-lyrics'); console.warn('[Lyrics popout]',error);
+    });
     syncPlayButton();
     syncSeekBar();
     updateLayoutMode();
 
     pipWindow.addEventListener('resize', updateLayoutMode);
-
-    const lyricsSource = document.getElementById('lyricsContent');
-    if (lyricsSource) {
-      lyricsObserver = new MutationObserver(syncLyrics);
-      lyricsObserver.observe(lyricsSource, { childList: true, subtree: true, characterData: true, attributes: true });
-    }
 
     trackObserver = new MutationObserver(syncTrackInfo);
     ['playerTitle', 'playerArtist', 'playerImg'].forEach(id => {
@@ -12580,19 +12458,17 @@ const LyricsPopout = (function () {
     pipFrameId = pipWindow.requestAnimationFrame(frame);
 
     pipWindow.addEventListener('pagehide', () => {
-      lyricsObserver?.disconnect();
+      disposePipAm();
       trackObserver?.disconnect();
       themeObserver?.disconnect();
       pipWindow.cancelAnimationFrame(pipFrameId);
       pipWindow.removeEventListener('resize', updateLayoutMode);
-      lyricsObserver = null;
       trackObserver = null;
       themeObserver = null;
       pipTrackKey = null;
       pipSourceRef = null;
-      pipRows = [];
-      pipActiveIndex = -2;
-      pipSyncPaused = false;
+      pipSynced = false;
+      pipReady = false; pipFailed = false;
       pipWindow = null;
       document.querySelectorAll('.lyrics-popout-btn').forEach(btn => { btn.style.display = ''; });
     }, { once: true });
