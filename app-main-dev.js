@@ -6737,6 +6737,7 @@ class YoutifyKaraoke {
     constructor(el) {
         this.el = el;
         this.root = el.shadowRoot;
+        this.el.setAttribute('data-yk-mode', '');
         this.rises = new Set();
         this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
         const timed = '.lyrics-container, .lyrics-line, .lyrics-syllable';
@@ -6833,6 +6834,7 @@ class YoutifyKaraoke {
     dispose() {
         this.observer.disconnect();
         this.clear();
+        this.el.removeAttribute('data-yk-mode');
     }
 }
 
@@ -8290,6 +8292,18 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             flex: none;
           }
           :host([data-yl-fullscreen]) .lyrics-line { letter-spacing: -.034em; }
+          /* Center karaoke according to the actual lyrics pane width, not the viewport.
+             Keep the full line's layout stable as hidden syllables become visible. */
+          :host([data-yl-fullscreen][data-yk-mode]) .lyrics-container {
+            container: youtify-karaoke-pane / inline-size;
+          }
+          @container youtify-karaoke-pane (min-width: 760px) {
+            :host([data-yl-fullscreen][data-yk-mode]) .lyrics-container:not(.is-unsynced,.has-duet-lines) .lyrics-line:not(.lyrics-gap),
+            :host([data-yl-fullscreen][data-yk-mode]) .lyrics-container:not(.is-unsynced,.has-duet-lines) .lyrics-line:not(.lyrics-gap) :is(.lyrics-line-container,.main-vocal-container,.background-vocal-container,.lyrics-translation-container,.lyrics-romanization-container) {
+              text-align: center !important;
+              transform-origin: center bottom;
+            }
+          }
           :host([data-yl-mini-big]) .lyrics-container { overflow-y: auto !important; touch-action: pan-y; overscroll-behavior: contain; }
           /* Avoid per-line blur rasterization; focus still dims inactive lines. */
           :host([data-yl-mini-big]) .lyrics-container .lyrics-line { filter: none !important; }
