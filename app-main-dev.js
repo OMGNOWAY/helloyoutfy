@@ -1179,7 +1179,7 @@ function uqRender() {
   uqEnsureUI();
   uqCloseMenu();
   const html = uqItemsHTML();
-  ['uqList', 'uqEmbedList'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = html; });
+  for (const list of document.querySelectorAll('#uqList, #uqEmbedList, [data-widget="queue"] .uq-embed-list')) list.innerHTML = html;
   const badge = document.getElementById('uqBadge');
   if (badge) {
     badge.textContent = userQueue.length > 99 ? '99+' : userQueue.length;
@@ -1763,6 +1763,7 @@ class AudioEngine {
     const ids = { bass: 'bassValue', mid: 'midValue', treble: 'trebleValue' };
     const el = document.getElementById(ids[type]);
     if (el) el.textContent = value > 0 ? `+${value}` : value;
+    syncLayoutEQ(type, value);
   }
 
   static updateGain(value) {
@@ -1774,10 +1775,12 @@ class AudioEngine {
     });
     const el = document.getElementById('gainValue');
     if (el) el.textContent = value + '%';
+    syncLayoutEQ('gain', Number(value));
   }
 
   static setPlaybackSpeed(speed) {
     playbackSpeed = speed;
+    syncLayoutEQ('speed', Number(speed));
     audio.playbackRate = speed;
     audio.preservesPitch = false;
     audio2.playbackRate = speed;
@@ -1789,6 +1792,7 @@ class AudioEngine {
 
   static updateCrossfade(value) {
     crossfadeDuration = parseInt(value);
+    syncLayoutEQ('crossfade', crossfadeDuration);
     const el = document.getElementById('crossfadeValue');
     if (el) el.textContent = value
     localStorage.setItem('youtifiy_crossfade', value);
@@ -3038,6 +3042,7 @@ isPlaying2 = false;
       slider.setAttribute('aria-valuenow', String(Math.round(currentVolume * 100)));
       slider.setAttribute('aria-valuetext', `${Math.round(currentVolume * 100)} percent`);
     }
+    document.querySelectorAll('[data-widget="volume"]').forEach(syncLayoutVolume);
     const fullscreenVolume = document.getElementById('fullLyricsVolume');
     if (fullscreenVolume) {
       fullscreenVolume.value = String(Math.round(currentVolume * 100));
@@ -11944,18 +11949,392 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
+// Layout copies share the player model. Only visible lyric copies need a playback clock.
+const layoutLyricsViews = new Map();
+let layoutLyricsFrame = 0;
+function tickLayoutLyrics(time) {
+  for (const state of layoutLyricsViews.values()) {
+    if (time - state.checked >= 150) {
+      state.view.syncLyrics();
+      state.checked = time;
+    } else if (!audio.paused) {
+      state.view.syncWordTiming();
+    }
+  }
+  layoutLyricsFrame = layoutLyricsViews.size ? requestAnimationFrame(tickLayoutLyrics) : 0;
+}
+
+function syncLayoutEQ(name, value) {
+  for (const input of document.querySelectorAll('[data-layout-eq="' + name + '"]')) {
+    input.value = value;
+    input.nextElementSibling.value = input.value + (name === 'gain' ? '%' : name === 'speed' ? '×' : name === 'crossfade' ? 's' : ' dB');
+  }
+}
+
+function syncLayoutVolume(panel) {
+  const slider = panel.querySelector('input');
+  if (!slider) return;
+  slider.value = Math.round(currentVolume * 100);
+  const button = panel.querySelector('button');
+  button.title = isMuted ? 'Unmute' : 'Mute';
+  button.setAttribute('aria-label', button.title);
+  button.setAttribute('aria-pressed', String(isMuted));
+}
+
+function createLayoutWidget(panel, type) {
+  const button = (label, action) => {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.textContent = label;
+    if (action) el.addEventListener('click', action);
+    return el;
+  };
+  const iconButton = (id, action) => {
+    const source = document.getElementById(id);
+    const el = button(source.title, action || (() => source.click()));
+    el.title = source.title;
+    el.setAttribute('aria-label', source.title);
+    el.replaceChildren(source.querySelector('svg').cloneNode(true));
+    return el;
+  };
+  const header = title => {
+    const row = document.createElement('header');
+    const heading = document.createElement('h3');
+    heading.textContent = title;
+    row.append(heading);
+    panel.append(row);
+    return row;
+  };
+  const shortcuts = { lyricsButton:'lyricsToggleBtn', eqButton:'effectsToggleBtn', queueButton:'uqBtn' };
+  if (shortcuts[type]) {
+    const source = document.getElementById(shortcuts[type]);
+    const control = iconButton(source.id);
+    panel.append(control);
+    const sync = () => {
+      control.setAttribute('aria-pressed', String(source.classList.contains('active')));
+      const badge = source.querySelector('.uq-toggle-badge');
+      if (badge?.classList.contains('show')) control.setAttribute('aria-label', 'Up Next, ' + badge.textContent + ' queued');
+      else control.setAttribute('aria-label', source.title);
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(source, {attributes:true, attributeFilter:['class'], childList:true, subtree:true});
+    return { dispose() { observer.disconnect(); } };
+  } else if (type === 'volume') {
+    const slider = document.createElement('input');
+    slider.type = 'range'; slider.min = 0; slider.max = 100;
+    slider.setAttribute('aria-label', 'Volume');
+    slider.oninput = () => PlayerController.applyVolume(slider.valueAsNumber / 100);
+    panel.append(iconButton('volumebutton'), slider);
+    syncLayoutVolume(panel);
+  } else if (type === 'eq') {
+    header('Equalizer');
+    const values = { ...eqSettings, gain: Math.round(eqSettings.gain * 100), speed:playbackSpeed, crossfade:crossfadeDuration };
+    for (const name of ['bass','mid','treble','speed','crossfade','gain']) {
+      const source = document.getElementById(name + 'Slider');
+      const row = document.createElement('label');
+      const label = document.createElement('span');
+      label.textContent = name[0].toUpperCase() + name.slice(1);
+      const slider = document.createElement('input');
+      slider.type = 'range'; slider.min = source.min; slider.max = source.max;
+      slider.step = source.step || '1'; slider.dataset.layoutEq = name;
+      slider.oninput = () => {
+        source.value = slider.value;
+        source.dispatchEvent(new Event('input', {bubbles:true}));
+      };
+      row.append(label, slider, document.createElement('output')); panel.append(row);
+      syncLayoutEQ(name, values[name]);
+    }
+  } else if (type === 'queue') {
+    header('Up Next').append(button('Clear', uqClear));
+    const list = document.createElement('div');
+    list.className = 'uq-embed-list';
+    list.innerHTML = uqItemsHTML();
+    panel.append(list);
+  } else if (type === 'lyrics') {
+    // These mini toolbar actions use the same public player handlers in every view.
+    const toolbar = document.querySelector('#playerEmbedLyricsFace .mini-lyrics-header').cloneNode(true);
+    toolbar.querySelector('#miniBigLyricsSettings').remove();
+    panel.append(toolbar);
+    const content = document.createElement('div');
+    content.className = 'widget-lyrics';
+    const resume = button('Resume sync');
+    resume.className = 'widget-resume';
+    panel.append(content, resume);
+    const view = createSecondaryLyricsView(window, content, resume);
+    view.setMessage('Loading lyrics…');
+    let disposed = false, ready = false, visible = false;
+    const state = {view, checked:-Infinity};
+    const updateClock = () => {
+      if (disposed || !ready) return;
+      if (visible) {
+        state.checked = -Infinity;
+        layoutLyricsViews.set(panel, state);
+        if (!layoutLyricsFrame) layoutLyricsFrame = requestAnimationFrame(tickLayoutLyrics);
+      } else {
+        layoutLyricsViews.delete(panel);
+      }
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      updateClock();
+    });
+    observer.observe(panel);
+    loadAmLyrics().then(() => {
+      if (disposed) return;
+      if (lyricsManager && !lyricsManager.isOpen) {
+        lyricsManager.isOpen = true;
+        if (queue[currentTrackIndex]) lyricsManager.onTrackChange();
+      }
+      ready = true; updateClock();
+    }).catch(() => { if (!disposed) view.setMessage('Could not load lyrics'); });
+    return { dispose() {
+      disposed = true;
+      observer.disconnect();
+      layoutLyricsViews.delete(panel);
+      if (!layoutLyricsViews.size) { cancelAnimationFrame(layoutLyricsFrame); layoutLyricsFrame = 0; }
+      view.dispose();
+    }};
+  }
+  return { dispose() {} };
+}
+
+function createSecondaryLyricsView(win,list,resume) {
+  let pipPresentationKey = '';
+  let pipKaraoke = null;
+  let pipGeneration = 0;
+  let pipAm = null;
+  let pipTrackKey = null;
+  let pipSourceRef = null;
+  let pipSynced = false;
+  let pipLastTime = NaN;
+  let pipWordClock = {};
+
+  function getPipSnapshot() {
+    const manager = typeof lyricsManager !== 'undefined' ? lyricsManager : null;
+    const track = typeof queue !== 'undefined' ? queue?.[currentTrackIndex] : null;
+    const key = manager && track ? manager.getLyricsTrackId(track) : null;
+    if (!key || !manager || (manager.amActive && manager.amTrackKey && manager.amTrackKey !== key)) {
+      return { key: key || '', source: null, loading: !!manager?.isFetching };
+    }
+    const live = manager.amActive && manager.amTrackKey === key && manager.amEl?.lyrics?.length ? manager.amEl : null;
+    const saved = manager.cache?.get(key)?.amData;
+    const raw = live?.lyrics || (manager.currentSource === 'amlyrics' && manager.parsedLines?.length ? saved?.lines : null);
+    return { key, source: raw || manager.parsedLines || null, raw: !!raw,
+      synced: !!manager.hasSyncedLyrics(), loading: !!manager.isFetching,
+      provider: live?.lyricsSource || saved?.source || manager.currentSource || 'Saved',
+      writers: live?.songwriters || saved?.songwriters || '', duration: Number(track.duration) || Number(audio.duration) || 0 };
+  }
+
+  function stylePipAm(el, force = false) {
+    const manager = lyricsManager;
+    if (!list) return;
+    const w = list.clientWidth, h = list.clientHeight;
+    const scale = manager?.amFontScale || 1, spacing = manager?.amSpacing || 1;
+    const karaoke = !!manager?.karaokeEnabled;
+    const key = [w,h,scale,spacing,karaoke,!!manager?.amFocus,!!manager?.amFade].join(':');
+    if (!force && key === pipPresentationKey) return;
+    const changed = key !== pipPresentationKey;
+    pipPresentationKey = key;
+    el.toggleAttribute('data-yl-fullscreen',true);
+    el.toggleAttribute('data-yl-mini-big',true);
+    el.toggleAttribute('data-yl-focus',!!manager?.amFocus);
+    el.toggleAttribute('data-yl-fade',!!manager?.amFade);
+    el.fontFamily = 'inherit';
+    const base = Math.max(22,Math.min(40,w*.068,h*.105));
+    const size = (base*scale)+'px';
+    const gap = Math.max(12,Math.min(26,win.innerHeight*.025))*spacing+'px';
+    const vars = {
+      '--full-lyrics-ink':'var(--pip-ink)', '--full-lyrics-size':base+'px',
+      '--full-lyrics-unit':'1px', '--full-lyrics-start-space':Math.min(h*.08,24)+'px',
+      '--full-lyrics-edge-space':Math.round(h*.64)+'px',
+      '--lyplus-font-size-base':size, '--am-lyrics-compact-font-size':size, '--am-lyrics-wide-font-size':size,
+      '--am-lyrics-line-spacing':gap,'--am-lyrics-compact-line-spacing':gap,'--am-lyrics-wide-line-spacing':gap,
+      '--am-lyrics-inline-padding':'0px',
+      '--am-lyrics-highlight-color':'var(--pip-ink)','--lyplus-text-primary':'var(--pip-ink)',
+      '--lyplus-text-secondary':'color-mix(in srgb,var(--pip-ink) 68%,transparent)',
+      '--word-inactive-color':'color-mix(in srgb,var(--pip-ink) 68%,transparent)',
+      '--word-wipe-color':'var(--pip-ink)','--am-lyrics-highlight-surface':'transparent',
+      '--lyrics-scroll-padding-top':'50%'
+    };
+    for (const [name,value] of Object.entries(vars)) el.style.setProperty(name,value);
+    if (el.shadowRoot) {
+      manager.hideAmChrome(el);
+      if (karaoke && !pipKaraoke) pipKaraoke = new YoutifyKaraoke(el);
+      if (!karaoke && pipKaraoke) { pipKaraoke.dispose(); pipKaraoke = null; }
+    }
+    if ((changed || force) && el.isConnected) retargetPipLine(el);
+  }
+
+  // Keep am-lyrics' own scroll spring; use the same anchors as the mini pane.
+  function installPipScroll(el) {
+    if (typeof el.animateScrollYouLy !== 'function') return;
+    const animate = el.animateScrollYouLy.bind(el);
+    el.animateScrollYouLy = (offset,force,duration,line) => {
+      const c = el.lyricsContainer || el.shadowRoot?.querySelector('.lyrics-container');
+      if (!c?.clientHeight || !line || line.classList.contains('lyrics-footer') ||
+          el.footerElement?.classList.contains('active') || el.isUserScrolling || !el.autoScroll) {
+        el.pendingLayoutOffsets?.clear();
+        return;
+      }
+      const target = lyricsManager.getFullscreenAmScrollTop(c, line, el);
+      return animate(-target,force,duration,line);
+    };
+  }
+
+  function retargetPipLine(el) {
+    if (!el?.isConnected || !el.autoScroll || el.isUserScrolling || el.cachedIsUnsynced) return;
+    win.requestAnimationFrame(() => {
+      if (pipAm !== el || !el.autoScroll || el.isUserScrolling) return;
+      el.cancelLineScrollAnimation?.();
+      const line = el.currentPrimaryActiveLine || el.shadowRoot?.querySelector('.lyrics-line.active:not(.lyrics-footer)');
+      if (line) el.scrollToActiveLineYouLy?.(line,true);
+    });
+  }
+
+  function setPipMessage(message) {
+    if (!list) return;
+    let empty = list.querySelector('.pip-empty');
+    if (!empty) { empty = list.ownerDocument.createElement('div'); empty.className = 'pip-empty'; list.replaceChildren(empty); }
+    if (empty.textContent !== message) empty.textContent = message;
+  }
+
+  function disposePipAm() {
+    ++pipGeneration;
+    pipKaraoke?.dispose(); pipKaraoke = null;
+    pipPresentationKey = '';
+    pipAm?.fetchAbortController?.abort();
+    pipAm?.remove();
+    pipAm = null;
+    pipLastTime = NaN;
+    pipWordClock = {};
+    resume?.classList.remove('show');
+  }
+
+  function syncWordTiming() {
+    const el = pipAm;
+    const manager = typeof lyricsManager !== 'undefined' ? lyricsManager : null;
+    if (!el || !manager || !pipSynced) return;
+    const t = Math.max(0,Math.round(manager.getLyricsPlaybackSeconds()*1000-(Number(manager.amOffsetMs)||0)));
+    if (!Number.isFinite(t)) return;
+    if (t !== pipLastTime) {
+      pipLastTime = t;
+      el.currentTime = t;
+      pipKaraoke?.update(t,!audio.paused && !audio.seeking);
+    }
+    manager.syncAmWordTiming(t, false, el, pipWordClock);
+  }
+
+  async function mountPipAm(snapshot) {
+    const manager = lyricsManager;
+    disposePipAm();
+    const generation = pipGeneration;
+    const stale = () => pipGeneration !== generation;
+    try {
+      const data = manager.toAmDisplayData({
+        source: snapshot.synced ? 'saved-amlyrics' : 'saved-amlyrics-text',
+        duration: snapshot.duration,
+        ...(snapshot.raw ? { amData: { version:1, lines:snapshot.source, unsynced:!snapshot.synced, source:snapshot.provider, songwriters:snapshot.writers } } : { parsedLines:snapshot.source })
+      });
+      if (!data.lines.length) { setPipMessage('No lyrics available'); return; }
+      const el = win.document.createElement('am-lyrics');
+      // Override before connection: the popout never requests lyrics or alternatives.
+      el.fetchLyrics = () => Promise.resolve();
+      el.noAutoAlternates = true;
+      el.autoScroll = true;
+      el.interpolate = true;
+      el.noBlur = true;
+      el.fontFamily = 'inherit';
+      el.highlightColor = '#ffffff';
+      el.isLoading = false;
+      el.lyrics = data.lines;
+      el.lyricsSource = snapshot.provider;
+      el.songwriters = snapshot.writers;
+      el.cachedIsUnsynced = data.unsynced;
+      el.availableSources = [{ lines:data.lines,source:snapshot.provider,songwriters:snapshot.writers }];
+      el.currentSourceIndex = 0;
+      el.hasFetchedAllProviders = true;
+      el.showRomanization = data.lines.some(line => line.romanizedText || line.text?.some(word => word.romanizedText));
+      el.showTranslation = data.lines.some(line => line.translation);
+      stylePipAm(el);
+      el.addEventListener('line-click', event => {
+        if (stale() || el.cachedIsUnsynced) return;
+        const clicked = event.composedPath?.().find(node => node?.classList?.contains('lyrics-line'));
+        const time = Number(event.detail?.timestamp ?? clicked?.dataset?.startTime);
+        if (!Number.isFinite(time) || time < 0) return;
+        const seconds = Math.max(0,(time+(Number(manager.amOffsetMs)||0))/1000);
+        audio.currentTime = Number.isFinite(audio.duration) ? Math.min(seconds,audio.duration) : seconds;
+        resumePipFollow();
+        syncWordTiming();
+      });
+      pipAm = el;
+      installPipScroll(el);
+      list.replaceChildren(el);
+      syncWordTiming();
+      await el.onLyricsLoaded();
+      await el.updateComplete;
+      if (stale()) return;
+      stylePipAm(el,true);
+      syncWordTiming();
+    } catch (error) {
+      if (!stale()) { disposePipAm(); setPipMessage('Could not display lyrics'); console.warn('[Lyrics popout]',error); }
+    }
+  }
+
+  function syncLyrics() {
+    const snapshot = getPipSnapshot();
+    if (snapshot.key !== pipTrackKey || snapshot.source !== pipSourceRef || snapshot.synced !== pipSynced) {
+      pipTrackKey = snapshot.key; pipSourceRef = snapshot.source; pipSynced = snapshot.synced;
+      if (snapshot.source?.length) void mountPipAm(snapshot);
+      else { disposePipAm(); setPipMessage(snapshot.loading ? 'Loading lyrics…' : 'No lyrics available'); }
+    } else if (!pipAm && !snapshot.source?.length) {
+      setPipMessage(snapshot.loading ? 'Loading lyrics…' : 'No lyrics available');
+    }
+    if (pipAm) stylePipAm(pipAm);
+    syncWordTiming();
+  }
+
+  function resumePipFollow() {
+    const el = pipAm;
+    if (!el) return;
+    el.autoScroll = true;
+    win.clearTimeout(el.userScrollTimeoutId);
+    el.userScrollTimeoutId = undefined;
+    el.setUserScrolling(false);
+    retargetPipLine(el);
+    resume?.classList.remove('show');
+  }
+
+  function bindBrowsing() {
+    const pause = event => {
+      const el = pipAm;
+      if (!el || !pipSynced || event.ctrlKey) return;
+      if (el.autoScroll) el.cancelLineScrollAnimation?.();
+      el.pendingLayoutOffsets?.clear();
+      win.clearTimeout(el.userScrollTimeoutId);
+      el.userScrollTimeoutId = undefined;
+      el.autoScroll = false;
+      el.setUserScrolling(true);
+      resume.classList.add('show');
+    };
+    list.addEventListener('wheel',pause,{passive:true});
+    list.addEventListener('touchmove',pause,{passive:true});
+    resume.addEventListener('click',resumePipFollow);
+  }
+
+  bindBrowsing();
+  return { syncLyrics, syncWordTiming, setMessage: setPipMessage, dispose: disposePipAm,
+    resize() { if (pipAm) stylePipAm(pipAm,true); } };
+}
+
 const LyricsPopout = (function () {
   let pipWindow = null;
-  let pipAm = null;
+  let lyricsView = null;
   let pipReady = false;
-  let pipFailed = false;
-  let pipGeneration = 0;
   let trackObserver = null;
   let themeObserver = null;
   let backdropObserver = null;
   let backdropStream = null;
-  let pipKaraoke = null;
-  let pipPresentationKey = '';
 
   // The theme CSS variables Youtify itself keys off of (see [data-theme="..."]
   // blocks near the top of the stylesheet). We read these live off the real
@@ -12182,7 +12561,7 @@ const LyricsPopout = (function () {
     if (!pipWindow) return;
     const compact = pipWindow.innerWidth < COMPACT_WIDTH || pipWindow.innerHeight < COMPACT_HEIGHT;
     pipWindow.document.body.classList.toggle('pip-compact', compact);
-    if (pipAm) stylePipAm(pipAm, true);
+    lyricsView?.resize();
   }
 
   function syncPlaybackControls() {
@@ -12211,7 +12590,7 @@ const LyricsPopout = (function () {
     if (!pipWindow) return;
     const themeStyle = pipWindow.document.getElementById('pip-theme-vars');
     if (themeStyle) themeStyle.textContent = currentThemeCSS();
-    if (pipAm) stylePipAm(pipAm,true);
+    lyricsView?.resize();
   }
 
   function syncTrackInfo() {
@@ -12239,95 +12618,6 @@ const LyricsPopout = (function () {
     }
   }
 
-  let pipTrackKey = null;
-  let pipSourceRef = null;
-  let pipSynced = false;
-  let pipLastTime = NaN;
-  let pipWordClock = {};
-
-  function getPipSnapshot() {
-    const manager = typeof lyricsManager !== 'undefined' ? lyricsManager : null;
-    const track = typeof queue !== 'undefined' ? queue?.[currentTrackIndex] : null;
-    const key = manager && track ? manager.getLyricsTrackId(track) : null;
-    if (!key || !manager || (manager.amActive && manager.amTrackKey && manager.amTrackKey !== key)) {
-      return { key: key || '', source: null, loading: !!manager?.isFetching };
-    }
-    const live = manager.amActive && manager.amTrackKey === key && manager.amEl?.lyrics?.length ? manager.amEl : null;
-    const saved = manager.cache?.get(key)?.amData;
-    const raw = live?.lyrics || (manager.currentSource === 'amlyrics' && manager.parsedLines?.length ? saved?.lines : null);
-    return { key, source: raw || manager.parsedLines || null, raw: !!raw,
-      synced: !!manager.hasSyncedLyrics(), loading: !!manager.isFetching,
-      provider: live?.lyricsSource || saved?.source || manager.currentSource || 'Saved',
-      writers: live?.songwriters || saved?.songwriters || '', duration: Number(track.duration) || Number(audio.duration) || 0 };
-  }
-
-  function stylePipAm(el, force = false) {
-    const manager = lyricsManager;
-    const list = pipWindow?.document.getElementById('pipLyrics');
-    if (!list) return;
-    const w = list.clientWidth, h = list.clientHeight;
-    const scale = manager?.amFontScale || 1, spacing = manager?.amSpacing || 1;
-    const karaoke = !!manager?.karaokeEnabled;
-    const key = [w,h,scale,spacing,karaoke,!!manager?.amFocus,!!manager?.amFade].join(':');
-    if (!force && key === pipPresentationKey) return;
-    const changed = key !== pipPresentationKey;
-    pipPresentationKey = key;
-    el.toggleAttribute('data-yl-fullscreen',true);
-    el.toggleAttribute('data-yl-mini-big',true);
-    el.toggleAttribute('data-yl-focus',!!manager?.amFocus);
-    el.toggleAttribute('data-yl-fade',!!manager?.amFade);
-    el.fontFamily = 'inherit';
-    const base = Math.max(22,Math.min(40,w*.068,h*.105));
-    const size = (base*scale)+'px';
-    const gap = Math.max(12,Math.min(26,pipWindow.innerHeight*.025))*spacing+'px';
-    const vars = {
-      '--full-lyrics-ink':'var(--pip-ink)', '--full-lyrics-size':base+'px',
-      '--full-lyrics-unit':'1px', '--full-lyrics-start-space':Math.min(h*.08,24)+'px',
-      '--full-lyrics-edge-space':Math.round(h*.64)+'px',
-      '--lyplus-font-size-base':size, '--am-lyrics-compact-font-size':size, '--am-lyrics-wide-font-size':size,
-      '--am-lyrics-line-spacing':gap,'--am-lyrics-compact-line-spacing':gap,'--am-lyrics-wide-line-spacing':gap,
-      '--am-lyrics-inline-padding':'0px',
-      '--am-lyrics-highlight-color':'var(--pip-ink)','--lyplus-text-primary':'var(--pip-ink)',
-      '--lyplus-text-secondary':'color-mix(in srgb,var(--pip-ink) 68%,transparent)',
-      '--word-inactive-color':'color-mix(in srgb,var(--pip-ink) 68%,transparent)',
-      '--word-wipe-color':'var(--pip-ink)','--am-lyrics-highlight-surface':'transparent',
-      '--lyrics-scroll-padding-top':'50%'
-    };
-    for (const [name,value] of Object.entries(vars)) el.style.setProperty(name,value);
-    if (el.shadowRoot) {
-      manager.hideAmChrome(el);
-      if (karaoke && !pipKaraoke) pipKaraoke = new YoutifyKaraoke(el);
-      if (!karaoke && pipKaraoke) { pipKaraoke.dispose(); pipKaraoke = null; }
-    }
-    if ((changed || force) && el.isConnected) retargetPipLine(el);
-  }
-
-  // Keep am-lyrics' own scroll spring; use the same anchors as the mini pane.
-  function installPipScroll(el) {
-    if (typeof el.animateScrollYouLy !== 'function') return;
-    const animate = el.animateScrollYouLy.bind(el);
-    el.animateScrollYouLy = (offset,force,duration,line) => {
-      const c = el.lyricsContainer || el.shadowRoot?.querySelector('.lyrics-container');
-      if (!c?.clientHeight || !line || line.classList.contains('lyrics-footer') ||
-          el.footerElement?.classList.contains('active') || el.isUserScrolling || !el.autoScroll) {
-        el.pendingLayoutOffsets?.clear();
-        return;
-      }
-      const target = lyricsManager.getFullscreenAmScrollTop(c, line, el);
-      return animate(-target,force,duration,line);
-    };
-  }
-
-  function retargetPipLine(el) {
-    if (!el?.isConnected || !el.autoScroll || el.isUserScrolling || el.cachedIsUnsynced) return;
-    pipWindow?.requestAnimationFrame(() => {
-      if (pipAm !== el || !el.autoScroll || el.isUserScrolling) return;
-      el.cancelLineScrollAnimation?.();
-      const line = el.currentPrimaryActiveLine || el.shadowRoot?.querySelector('.lyrics-line.active:not(.lyrics-footer)');
-      if (line) el.scrollToActiveLineYouLy?.(line,true);
-    });
-  }
-
   function syncPipBackdrop() {
     const video = pipWindow?.document.getElementById('pipBackdropVideo');
     const canvas = document.getElementById('bigLyricsLayoutCanvas');
@@ -12349,26 +12639,6 @@ const LyricsPopout = (function () {
     if (video.readyState >= 2) video.classList.add('shown');
   }
 
-  function setPipMessage(message) {
-    const list = pipWindow?.document.getElementById('pipLyrics');
-    if (!list) return;
-    let empty = list.querySelector('.pip-empty');
-    if (!empty) { empty = list.ownerDocument.createElement('div'); empty.className = 'pip-empty'; list.replaceChildren(empty); }
-    if (empty.textContent !== message) empty.textContent = message;
-  }
-
-  function disposePipAm() {
-    ++pipGeneration;
-    pipKaraoke?.dispose(); pipKaraoke = null;
-    pipPresentationKey = '';
-    pipAm?.fetchAbortController?.abort();
-    pipAm?.remove();
-    pipAm = null;
-    pipLastTime = NaN;
-    pipWordClock = {};
-    pipWindow?.document.getElementById('pipResume')?.classList.remove('show');
-  }
-
   function loadPipAm(win) {
     if (win.customElements.get('am-lyrics')) return Promise.resolve();
     return new Promise((resolve,reject) => {
@@ -12388,122 +12658,6 @@ const LyricsPopout = (function () {
     });
   }
 
-  function syncWordTiming() {
-    const el = pipAm;
-    const manager = typeof lyricsManager !== 'undefined' ? lyricsManager : null;
-    if (!el || !manager || !pipSynced) return;
-    const t = Math.max(0,Math.round(manager.getLyricsPlaybackSeconds()*1000-(Number(manager.amOffsetMs)||0)));
-    if (!Number.isFinite(t)) return;
-    if (t !== pipLastTime) {
-      pipLastTime = t;
-      el.currentTime = t;
-      pipKaraoke?.update(t,!audio.paused && !audio.seeking);
-    }
-    manager.syncAmWordTiming(t, false, el, pipWordClock);
-  }
-
-  async function mountPipAm(snapshot) {
-    const win = pipWindow, manager = lyricsManager;
-    const list = win?.document.getElementById('pipLyrics');
-    if (!win || !list || !pipReady) return;
-    disposePipAm();
-    const generation = pipGeneration;
-    const stale = () => pipWindow !== win || pipGeneration !== generation;
-    try {
-      const data = manager.toAmDisplayData({
-        source: snapshot.synced ? 'saved-amlyrics' : 'saved-amlyrics-text',
-        duration: snapshot.duration,
-        ...(snapshot.raw ? { amData: { version:1, lines:snapshot.source, unsynced:!snapshot.synced, source:snapshot.provider, songwriters:snapshot.writers } } : { parsedLines:snapshot.source })
-      });
-      if (!data.lines.length) { setPipMessage('No lyrics available'); return; }
-      const el = win.document.createElement('am-lyrics');
-      // Override before connection: the popout never requests lyrics or alternatives.
-      el.fetchLyrics = () => Promise.resolve();
-      el.noAutoAlternates = true;
-      el.autoScroll = true;
-      el.interpolate = true;
-      el.noBlur = true;
-      el.fontFamily = 'inherit';
-      el.highlightColor = '#ffffff';
-      el.isLoading = false;
-      el.lyrics = data.lines;
-      el.lyricsSource = snapshot.provider;
-      el.songwriters = snapshot.writers;
-      el.cachedIsUnsynced = data.unsynced;
-      el.availableSources = [{ lines:data.lines,source:snapshot.provider,songwriters:snapshot.writers }];
-      el.currentSourceIndex = 0;
-      el.hasFetchedAllProviders = true;
-      el.showRomanization = data.lines.some(line => line.romanizedText || line.text?.some(word => word.romanizedText));
-      el.showTranslation = data.lines.some(line => line.translation);
-      stylePipAm(el);
-      el.addEventListener('line-click', event => {
-        if (stale() || el.cachedIsUnsynced) return;
-        const clicked = event.composedPath?.().find(node => node?.classList?.contains('lyrics-line'));
-        const time = Number(event.detail?.timestamp ?? clicked?.dataset?.startTime);
-        if (!Number.isFinite(time) || time < 0) return;
-        const seconds = Math.max(0,(time+(Number(manager.amOffsetMs)||0))/1000);
-        audio.currentTime = Number.isFinite(audio.duration) ? Math.min(seconds,audio.duration) : seconds;
-        resumePipFollow();
-        syncWordTiming();
-      });
-      pipAm = el;
-      installPipScroll(el);
-      list.replaceChildren(el);
-      syncWordTiming();
-      await el.onLyricsLoaded();
-      await el.updateComplete;
-      if (stale()) return;
-      stylePipAm(el,true);
-      syncWordTiming();
-    } catch (error) {
-      if (!stale()) { disposePipAm(); setPipMessage('Could not display lyrics'); console.warn('[Lyrics popout]',error); }
-    }
-  }
-
-  function syncLyrics() {
-    if (!pipWindow || !pipReady || pipFailed) return;
-    const snapshot = getPipSnapshot();
-    if (snapshot.key !== pipTrackKey || snapshot.source !== pipSourceRef || snapshot.synced !== pipSynced) {
-      pipTrackKey = snapshot.key; pipSourceRef = snapshot.source; pipSynced = snapshot.synced;
-      if (snapshot.source?.length) void mountPipAm(snapshot);
-      else { disposePipAm(); setPipMessage(snapshot.loading ? 'Loading lyrics…' : 'No lyrics available'); }
-    } else if (!pipAm && !snapshot.source?.length) {
-      setPipMessage(snapshot.loading ? 'Loading lyrics…' : 'No lyrics available');
-    }
-    if (pipAm) stylePipAm(pipAm);
-    syncWordTiming();
-  }
-
-  function resumePipFollow() {
-    const el = pipAm;
-    if (!el) return;
-    el.autoScroll = true;
-    pipWindow.clearTimeout(el.userScrollTimeoutId);
-    el.userScrollTimeoutId = undefined;
-    el.setUserScrolling(false);
-    retargetPipLine(el);
-    pipWindow?.document.getElementById('pipResume')?.classList.remove('show');
-  }
-
-  function initPipLyricsInteractions(win) {
-    const list = win.document.getElementById('pipLyrics');
-    const resume = win.document.getElementById('pipResume');
-    const pause = event => {
-      const el = pipAm;
-      if (!el || !pipSynced || event.ctrlKey) return;
-      if (el.autoScroll) el.cancelLineScrollAnimation?.();
-      el.pendingLayoutOffsets?.clear();
-      win.clearTimeout(el.userScrollTimeoutId);
-      el.userScrollTimeoutId = undefined;
-      el.autoScroll = false;
-      el.setUserScrolling(true);
-      resume.classList.add('show');
-    };
-    list.addEventListener('wheel',pause,{passive:true});
-    list.addEventListener('touchmove',pause,{passive:true});
-    resume.addEventListener('click',resumePipFollow);
-  }
-
   async function open() {
     if (pipWindow) { pipWindow.focus(); return true; }
 
@@ -12514,7 +12668,7 @@ const LyricsPopout = (function () {
 
     pipWindow = await documentPictureInPicture.requestWindow({ width: 380, height: 540 });
     buildDocument(pipWindow);
-    initPipLyricsInteractions(pipWindow);
+    lyricsView = createSecondaryLyricsView(pipWindow, pipWindow.document.getElementById('pipLyrics'), pipWindow.document.getElementById('pipResume'));
     syncTrackInfo();
     syncPipBackdrop();
     const canvas = document.getElementById('bigLyricsLayoutCanvas');
@@ -12523,15 +12677,15 @@ const LyricsPopout = (function () {
       backdropObserver = new MutationObserver(syncPipBackdrop);
       backdropObserver.observe(canvas,{attributes:true,attributeFilter:['data-ready']});
     }
-    setPipMessage('Loading lyrics renderer…');
+    lyricsView.setMessage('Loading lyrics renderer…');
     const openingWindow = pipWindow;
-    pipReady = false; pipFailed = false;
+    pipReady = false;
     loadPipAm(openingWindow).then(() => {
       if (pipWindow !== openingWindow) return;
-      pipReady = true; syncLyrics();
+      pipReady = true; lyricsView.syncLyrics();
     }).catch(error => {
       if (pipWindow !== openingWindow) return;
-      pipFailed = true; setPipMessage('Could not load am-lyrics'); console.warn('[Lyrics popout]',error);
+      lyricsView.setMessage('Could not load am-lyrics'); console.warn('[Lyrics popout]',error);
     });
     syncPlaybackControls();
     syncSeekBar();
@@ -12554,10 +12708,10 @@ const LyricsPopout = (function () {
       if (!pipWindow) return;
       if (timestamp - lastLyricsTick > 150) {
         lastLyricsTick = timestamp;
-        syncLyrics();
+        if (pipReady) lyricsView.syncLyrics();
         syncPlaybackControls();
       } else {
-        syncWordTiming();
+        if (pipReady) lyricsView.syncWordTiming();
       }
       syncSeekBar();
       pipFrameId = pipWindow.requestAnimationFrame(frame);
@@ -12565,7 +12719,7 @@ const LyricsPopout = (function () {
     pipFrameId = pipWindow.requestAnimationFrame(frame);
 
     pipWindow.addEventListener('pagehide', () => {
-      disposePipAm();
+      lyricsView.dispose(); lyricsView = null;
       backdropObserver?.disconnect(); backdropObserver = null;
       backdropStream?.getTracks().forEach(track => track.stop()); backdropStream = null;
       trackObserver?.disconnect();
@@ -12574,10 +12728,7 @@ const LyricsPopout = (function () {
       pipWindow.removeEventListener('resize', updateLayoutMode);
       trackObserver = null;
       themeObserver = null;
-      pipTrackKey = null;
-      pipSourceRef = null;
-      pipSynced = false;
-      pipReady = false; pipFailed = false;
+      pipReady = false;
       pipWindow = null;
       document.querySelectorAll('.lyrics-popout-btn').forEach(btn => { btn.style.display = ''; });
     }, { once: true });

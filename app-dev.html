@@ -2174,6 +2174,36 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
 #player #playerEmbedLyricsContent[data-dev-big-lyrics]:has(.lyrics-line[role="button"]):not(:has(> am-lyrics))::before {
   height: var(--full-lyrics-start-space, 16px);
 }
+
+#devLayoutCanvas .dev-add-row { display:flex; align-items:end; gap:6px; margin-bottom:8px; }
+#devLayoutCanvas .dev-add-row label { flex:1; margin:0; }
+#devLayoutCanvas [data-remove-copy][hidden], body.full-lyrics-open .layout-widget { display:none !important; }
+#devLayoutCanvas .dev-piece.selected { z-index:2147483645 !important; }
+#devLayoutCanvas .dev-panel-tools { z-index:2147483646 !important; }
+.layout-widget {
+  display:flex; flex-direction:column; padding:10px; gap:6px; overflow:auto;
+  border:1px solid var(--layout-edge,var(--border)); border-radius:var(--radius-lg,16px);
+  color:var(--layout-ink,var(--text-primary)); background:var(--layout-player-surface,var(--layout-surface,var(--bg-secondary)));
+  --pip-ink:var(--layout-ink,var(--text-primary)); accent-color:var(--layout-focus,var(--accent));
+}
+.layout-widget[data-widget="lyrics"] {
+  container:mini-lyrics / inline-size; --mini-ink:var(--pip-ink);
+  --mini-muted:var(--layout-muted,var(--text-secondary)); --mini-accent:var(--layout-focus,var(--accent));
+}
+.layout-widget .mini-lyrics-header { display:flex; align-items:center; justify-content:space-between; gap:4px; padding-bottom:4px; border-bottom:1px solid var(--layout-stroke,var(--border)); }
+.layout-widget h3 { font:inherit; font-weight:700; margin:0; }
+.layout-widget header, .layout-widget label { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.layout-widget button { color:inherit; background:var(--layout-inset-surface,var(--bg-secondary)); border:1px solid var(--layout-edge,var(--border)); border-radius:999px; padding:5px 9px; font:inherit; cursor:pointer; }
+.layout-widget[data-widget$="Button"], .layout-widget[data-widget="volume"] { flex-direction:row; align-items:center; justify-content:center; padding:3px; }
+.layout-widget[data-widget$="Button"] button { width:100%; height:100%; border:0; background:transparent; }
+.layout-widget button:is(:hover,:focus-visible,[aria-pressed="true"]) { color:var(--layout-focus,var(--accent)); background:var(--layout-hover,var(--bg-hover)); }
+.layout-widget button svg { width:20px; height:20px; vertical-align:middle; }
+.layout-widget input[type=range] { min-width:0; flex:1; }
+.layout-widget[data-widget="eq"] label span { width:6em; }
+.layout-widget[data-widget="eq"] output { min-width:3em; text-align:right; }
+.layout-widget .uq-embed-list, .layout-widget .widget-lyrics { min-height:0; flex:1; overflow:auto; }
+.widget-lyrics > am-lyrics { display:block; width:100%; height:100%; }
+.layout-widget .widget-resume:not(.show) { display:none; }
 </style>
 <div class="app" id="app">
   <aside class="sidebar" id="sidebar">
@@ -4439,11 +4469,19 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
         <label><input type="radio" name="dev-editor-section" value="presets"><span>Presets</span></label>
       </div>
       <div class="dev-elements">
+        <div class="dev-add-row">
+          <label class="dev-editor-field">Add element<select data-add-type>
+            <optgroup label="Panels"><option value="lyrics">Lyrics</option><option value="eq">Equalizer</option><option value="queue">Up Next</option></optgroup>
+            <optgroup label="Controls"><option value="volume">Volume</option><option value="lyricsButton">Lyrics button</option><option value="eqButton">EQ button</option><option value="queueButton">Up Next button</option></optgroup>
+          </select></label>
+          <button class="btn secondary" type="button" data-add-copy>Add</button>
+        </div>
         <label class="dev-editor-field">Selected element<select data-element title="Arrow keys move the selected element. Shift + arrows resize."></select></label>
         <div class="dev-editor-actions">
           <button class="btn secondary" type="button" data-recover-piece>Center</button>
           <button class="btn secondary" type="button" data-front>Bring forward</button>
           <button class="btn secondary" type="button" data-visibility>Hide</button>
+          <button class="btn secondary" type="button" data-remove-copy hidden>Remove copy</button>
         </div>
         <label class="dev-snap"><input type="checkbox" data-snap> Snap to edges</label>
         <p id="devPanelHelp">Drag an element to move it. Drag its corner to resize.</p>
