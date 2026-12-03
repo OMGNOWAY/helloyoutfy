@@ -2114,6 +2114,16 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
   font: inherit; font-size: clamp(15px, 4cqi, 21px); line-height: 1.1; font-weight: 720; letter-spacing: -.035em;
 }
 .mini-lyrics-title svg { width: 18px; height: 18px; color: var(--mini-accent); }
+.mini-lyrics-credit {
+  flex: 1 1 0; min-width: 0; text-align: center; overflow: hidden;
+  white-space: nowrap; text-overflow: ellipsis; color: var(--mini-muted);
+  font-size: 12px; line-height: 1.3;
+}
+@container mini-lyrics (max-width: 520px) {
+  .mini-lyrics-header:has(.mini-lyrics-credit:not([hidden])) { flex-wrap: wrap; }
+  .mini-lyrics-credit { flex-basis: 100%; order: 1; }
+  .mini-lyrics-actions { max-width: calc(100% - 80px); }
+}
 .mini-lyrics-actions {
   display: flex; align-items: center; gap: 1px; min-width: 0; overflow-x: auto; scrollbar-width: none;
   padding: 2px; border: 1px solid var(--layout-edge, var(--border)); border-radius: 999px;
@@ -2842,6 +2852,7 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
         <div class="player-embed-face player-embed-lyrics" id="playerEmbedLyricsFace">
           <div class="mini-lyrics-header">
             <h2 class="mini-lyrics-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5.5 10a6.5 6.5 0 0 0 13 0M12 17v4m-3 0h6"/></svg>Lyrics</h2>
+            <span class="mini-lyrics-credit" hidden></span>
             <div class="mini-lyrics-actions" role="group" aria-label="Lyrics controls">
               <button class="mini-lyrics-action lyrics-fetch-btn" type="button" data-icon-only aria-label="Find lyrics" title="Find lyrics" onclick="fetchCurrentTrackLyrics()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.4 8a7.5 7.5 0 0 1 12.4-2L20 9M4 15l2.2 3A7.5 7.5 0 0 0 18.6 16"/></svg><span data-lyrics-fetch-label>Find lyrics</span></button>
               <button class="mini-lyrics-action lyrics-popout-btn" type="button" aria-label="Pop out lyrics" title="Pop out lyrics" onclick="openLyricsPopout()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><rect x="12" y="11" width="7" height="5" rx="1"/></svg><span>Pop out</span></button>
