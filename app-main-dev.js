@@ -7142,7 +7142,8 @@ class UnifiedLyricsManager {
         }
         return { version: 1, lines, unsynced, source: snapshot?.source || ({ spotify: 'Spotify', musix: 'Musix', genius: 'Genius', 'imported-lrc': 'Local LRC', 'imported-text': 'Local text' })[data.source] || 'Saved',
             songwriters: snapshot?.songwriters || '',
-            ...(Array.isArray(snapshot?.contributors) ? { contributors: snapshot.contributors } : {}) };
+            ...(Array.isArray(snapshot?.contributors) ? { contributors: snapshot.contributors } : {}),
+            ...(snapshot?.hybrid?.version === 1 && Array.isArray(snapshot.hybrid.lines) ? { hybrid: snapshot.hybrid } : {}) };
     }
 
     async renderCachedLyrics(data, track, generation = this.trackLoadGeneration) {
@@ -7184,17 +7185,19 @@ class UnifiedLyricsManager {
             this.applyAmbient(track);
             this.handleTimeUpdate();
             this.updateFetchButtonVisibility();
-            // Display cached lyrics first, then look up a preferred provider if needed.
-            if (this.preferredAmSource(track) && !el.hasFetchedAllProviders) {
+            // Display saved lyrics first; apply ranking and optional hybrid afterwards.
+            if (!el.hasFetchedAllProviders && (this.preferredAmSource(track) || this.hybridLyricsEnabled())) {
                 try {
-                    const changed = await this.restorePreferredAmSource(el, track);
-                    if (!stale() && changed && this.amEl === el) {
-                        const parsedLines = this.amLinesToParsed(el.lyrics);
+                    const changed = this.preferredAmSource(track) ? await this.restorePreferredAmSource(el, track) : false;
+                    if (stale() || this.amEl !== el) return;
+                    const hybrid = await this.maybeApplyHybridLyrics(el, track, changed ? null : snapshot.hybrid);
+                    if (!stale() && (changed || hybrid) && this.amEl === el) {
+                        const amData = this.captureAmData(el);
+                        const parsedLines = this.amLinesToParsed(amData.lines);
                         await this.rememberLyrics(track, { lyrics: parsedLines, parsedLines,
-                            source: el.cachedIsUnsynced ? 'saved-amlyrics-text' : 'saved-amlyrics',
-                            amData: { version: 1, lines: JSON.parse(JSON.stringify(el.lyrics)), ...Utils.amLyricsCredits(el) } });
+                            source: el.cachedIsUnsynced ? 'saved-amlyrics-text' : 'saved-amlyrics', amData });
                     }
-                } catch (error) { console.warn('Could not restore preferred lyric source', error); }
+                } catch (error) { console.warn('Could not apply lyric source preferences', error); }
             }
         } catch (error) {
             if (stale()) return;
@@ -7481,10 +7484,17 @@ class UnifiedLyricsManager {
                     if (!isFresh()) return;
                     amLines = el.lyrics;
                 }
+                if (el && this.hybridLyricsEnabled()) {
+                    try { await this.maybeApplyHybridLyrics(el, track); }
+                    catch (error) { console.warn('Could not merge backing vocals', error); }
+                    if (!isFresh()) return;
+                    amLines = el.lyrics;
+                }
                 this.parsedLines = this.amLinesToParsed(amLines);
                 this.currentLyrics = this.parsedLines;
-                const saved = { lyrics: this.parsedLines, parsedLines: this.parsedLines, source: this.amEl?.cachedIsUnsynced ? 'saved-amlyrics-text' : 'saved-amlyrics',
-                    amData: { version: 1, lines: JSON.parse(JSON.stringify(amLines)), ...Utils.amLyricsCredits(this.amEl) } };
+                const amData = this.captureAmData(el);
+                const originalParsed = this.amLinesToParsed(amData.lines);
+                const saved = { lyrics: originalParsed, parsedLines: originalParsed, source: el?.cachedIsUnsynced ? 'saved-amlyrics-text' : 'saved-amlyrics', amData };
                 await this.rememberLyrics(track, saved);
                 if (!isFresh()) return;
                 this.isLoading = false;
@@ -8084,6 +8094,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             // needs the list without changing the one the listener is using.
             if (el._youtifySourceDiscovery) return;
             const next = el.availableSources?.[index];
+            if (next) el.__youtifyHybrid = null;
             if (!next || !el.isConnected || el.isLoading || next.lines === el.lyrics) return applySource(index);
             const signal = el.fetchAbortController?.signal;
             // am-lyrics renders rows by index. Remove the outgoing rows before
@@ -8107,6 +8118,119 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             this.handleTimeUpdate();
             if (el.parentElement?.id === 'fullLyricsContent') this.jumpAmToCurrentLine(true);
         };
+    }
+    hybridLyricsEnabled() {
+        return window.DevSettingsPreferences?.enabled('hybridLyrics') === true;
+    }
+    mergeHybridLyrics(base, donor) {
+        if (this.amSyncQuality(base) !== 3 || this.amSyncQuality(donor) !== 3) return null;
+        const clone = value => JSON.parse(JSON.stringify(value));
+        const words = line => Array.isArray(line?.text) ? line.text : [];
+        const text = items => items.map(word => String(word?.text || '')).join('');
+        const norm = value => String(value || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+        const lead = line => norm(text(words(line)).replace(/\([^()]*\)/g, ''));
+        const time = value => value !== null && value !== '' && Number.isFinite(Number(value));
+        const validBackground = line => Array.isArray(line?.backgroundText) && line.backgroundText.some(word =>
+            norm(word.text) && time(word.timestamp) && time(word.endtime) && Number(word.endtime) > Number(word.timestamp));
+        const donorRows = donor.map((line, index) => ({ line, index, lead: lead(line) })).filter(item =>
+            item.lead && validBackground(item.line) && time(item.line.timestamp));
+        const used = new Set();
+        let count = 0;
+        const merged = base.map(line => {
+            const main = lead(line);
+            if (!main || !time(line.timestamp)) return line;
+            const matches = donorRows.filter(item => !used.has(item.index) && item.lead === main &&
+                Math.abs(Number(item.line.timestamp) - Number(line.timestamp)) <= 1500)
+                .sort((a, b) => Math.abs(a.line.timestamp - line.timestamp) - Math.abs(b.line.timestamp - line.timestamp));
+            const match = matches[0];
+            if (!match) return line;
+            // Repeated identical lines with ambiguous timing are safer left alone.
+            if (matches[1] && Math.abs(Math.abs(matches[1].line.timestamp - line.timestamp) - Math.abs(match.line.timestamp - line.timestamp)) < 150) return line;
+            const donorBg = match.line.backgroundText;
+            const donorText = norm(text(donorBg));
+            if (!donorText) return line;
+            const existing = Array.isArray(line.backgroundText) ? line.backgroundText : [];
+            const existingText = norm(text(existing));
+            if (existingText && existingText !== donorText) return line;
+            const inline = text(words(line));
+            const spans = [];
+            for (const group of inline.matchAll(/\(([^()]*)\)/g)) {
+                const value = norm(group[1]);
+                if (value && (donorText === value || donorText.includes(value))) spans.push([group.index, group.index + group[0].length]);
+            }
+            // Keep nonmatching asides and existing distinct background vocals.
+            let offset = 0;
+            const mainWords = words(line).map(word => {
+                const raw = String(word.text || '');
+                let kept = '';
+                for (let i = 0; i < raw.length; i++) {
+                    if (!spans.some(([start, end]) => offset + i >= start && offset + i < end)) kept += raw[i];
+                }
+                offset += raw.length;
+                return kept === raw ? { ...word } : { ...word, text: kept };
+            }).filter(word => word.text !== '');
+            if (!norm(text(mainWords))) return line;
+            const backgroundText = clone(donorBg);
+            // A donor must contain real timed backing vocals, not synthetic line timing.
+            if (!backgroundText.some(word => !word.lineSynced && norm(word.text) && Number(word.endtime) > Number(word.timestamp))) return line;
+            used.add(match.index); count++;
+            return { ...line, text: mainWords, background: true, backgroundText,
+                endtime: Math.max(Number(line.endtime) || 0, ...backgroundText.map(word => Number(word.endtime) || 0)) };
+        });
+        return count ? { lines: clone(merged), count } : null;
+    }
+    captureAmData(el) {
+        const hybrid = el.__youtifyHybrid;
+        const snapshot = { version: 1, lines: JSON.parse(JSON.stringify(hybrid?.baseLines || el.lyrics)), ...Utils.amLyricsCredits(el) };
+        if (hybrid) snapshot.hybrid = { version: 1, source: hybrid.source, baseSource: el.lyricsSource, lines: JSON.parse(JSON.stringify(el.lyrics)), count: hybrid.count };
+        return snapshot;
+    }
+    async maybeApplyHybridLyrics(el, track, cachedHybrid = null) {
+        if (!this.hybridLyricsEnabled() || this.amEl !== el || !this.isCurrentLyricsTrack(track) ||
+            /^Local(?:\s|$)|^Spicy Lyrics/i.test(el.lyricsSource || '') || this.amSyncQuality(el.lyrics) !== 3) return false;
+        const original = el.lyrics, baseSource = el.lyricsSource, generation = this.trackLoadGeneration;
+        const fresh = () => this.hybridLyricsEnabled() && this.amEl === el && this.isCurrentLyricsTrack(track) &&
+            this.trackLoadGeneration === generation && el.lyrics === original && el.lyricsSource === baseSource;
+        let result, donorSource;
+        if (cachedHybrid?.version === 1 && cachedHybrid.baseSource === baseSource && Array.isArray(cachedHybrid.lines)) {
+            result = { lines: JSON.parse(JSON.stringify(cachedHybrid.lines)), count: cachedHybrid.count };
+            donorSource = cachedHybrid.source;
+        } else {
+            const donors = () => (el.availableSources || []).filter(source => /^Spicy Lyrics/i.test(source.source || '') &&
+                this.amSyncQuality(source.lines) === 3 && source.lines.some(line => line.backgroundText?.length));
+            if (!donors().length && !el.hasFetchedAllProviders) {
+                try { await this.discoverAmSources(el, track); }
+                catch (error) { console.warn('Hybrid lyric provider discovery incomplete', error); }
+            }
+            if (!fresh()) return false;
+            for (const donor of donors()) {
+                const candidate = this.mergeHybridLyrics(original, donor.lines);
+                if (candidate && (!result || candidate.count > result.count)) { result = candidate; donorSource = donor.source; }
+            }
+        }
+        if (!result || !fresh()) return false;
+        // Keep the source list and original data intact so switching providers or
+        // disabling the setting never permanently overwrites the unmerged lyrics.
+        el.__youtifyHybrid = { baseLines: original, source: donorSource, count: result.count };
+        el.lyrics = result.lines;
+        try {
+            await el.onLyricsLoaded();
+            await el.updateComplete;
+        } catch (error) {
+            if (this.amEl === el && el.lyrics === result.lines) {
+                el.__youtifyHybrid = null; el.lyrics = original;
+                try { await el.onLyricsLoaded(); } catch {}
+            }
+            throw error;
+        }
+        if (this.amEl !== el || !this.isCurrentLyricsTrack(track) || el.lyrics !== result.lines) return false;
+        this.parsedLines = this.amLinesToParsed(el.lyrics);
+        this.currentLyrics = this.parsedLines;
+        this.currentLineIndex = -1;
+        this._lastAmT = null;
+        this.amWordTimingStates = new WeakMap();
+        this.handleTimeUpdate();
+        return true;
     }
     manualAmSource(track) {
         try { return JSON.parse(localStorage.getItem('youtify_lyric_sources') || '{}')[this.getLyricsTrackId(track)] || ''; }
@@ -8148,6 +8272,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         const normalize = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
         const actualKey = normalize(actual), preferredKey = normalize(preferred);
         if (!preferredKey) return false;
+        if (preferredKey === 'applemusic' || preferredKey === 'apple') return !actualKey.startsWith('spicylyrics') && actualKey.includes('apple');
         if (actualKey === preferredKey) return true;
         // Provider labels may include upstream source or sync type, e.g. Spicy Lyrics (Apple Music).
         if (['lrcred','binilyrics','spicylyrics','unison','lyricsplus','lrclib','genius'].includes(preferredKey)) {
@@ -8245,10 +8370,12 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             preferences[this.getLyricsTrackId(track)] = source.source;
             localStorage.setItem('youtify_lyric_sources', JSON.stringify(preferences));
         } catch {}
-        const parsedLines = this.amLinesToParsed(el.lyrics);
+        try { if (!el.__youtifyHybrid) await this.maybeApplyHybridLyrics(el, track); } catch (error) { console.warn('Could not merge backing vocals', error); }
+        if (this.amEl !== el || !this.isCurrentLyricsTrack(track)) return false;
+        const amData = this.captureAmData(el);
+        const parsedLines = this.amLinesToParsed(amData.lines);
         await this.rememberLyrics(track, {
-            lyrics: parsedLines, parsedLines, source: el.cachedIsUnsynced ? 'saved-amlyrics-text' : 'saved-amlyrics',
-            amData: { version: 1, lines: JSON.parse(JSON.stringify(el.lyrics)), ...Utils.amLyricsCredits(el) }
+            lyrics: parsedLines, parsedLines, source: el.cachedIsUnsynced ? 'saved-amlyrics-text' : 'saved-amlyrics', amData
         });
         return true;
     }
@@ -9228,7 +9355,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
 
     // am-lyrics lines -> the app's own {text,startMs,durMs} shape (used by PiP / seek / current line)
     amLinesToParsed(lines) {
-        return lines.filter(line => line && !line.background).map(line => {
+        return lines.filter(line => line).map(line => {
             const text = (Array.isArray(line.text) ? line.text.map(word => word?.text || '').join('') : String(line.text || '')).replace(/\s+/g, ' ').trim();
             const startMs = Number(line.timestamp);
             if (!text || !Number.isFinite(startMs) || startMs < 0) return null;
@@ -9739,13 +9866,14 @@ function toggleLyrics() {
 // ============================================================================
 (function () {
   const options = {
-    restoreFolder: { key: 'youtify_restore_folder', id: 'autoRestoreFolderBtn' }
+    restoreFolder: { key: 'youtify_restore_folder', id: 'autoRestoreFolderBtn' },
+    hybridLyrics: { key: 'youtify_hybrid_lyrics', id: 'hybridLyricsBtn', defaultOn: false }
   };
   const values = Object.fromEntries(Object.entries(options).map(([name, option]) => {
-    try { return [name, localStorage.getItem(option.key) !== 'off']; }
-    catch { return [name, true]; }
+    try { const saved = localStorage.getItem(option.key); return [name, saved === null ? option.defaultOn !== false : saved === 'on']; }
+    catch { return [name, option.defaultOn !== false]; }
   }));
-  const sources = new Set(['auto', 'lrc.red', 'binilyrics', 'spicy lyrics', 'unison', 'lyricsplus', 'lrclib', 'genius']);
+  const sources = new Set(['auto', 'lrc.red', 'apple music', 'binilyrics', 'spicy lyrics', 'unison', 'lyricsplus', 'lrclib', 'genius']);
   const sourceKey = 'youtify_preferred_lyrics_source';
   let source = 'auto';
   try { const saved = localStorage.getItem(sourceKey); if (sources.has(saved)) source = saved; } catch {}
@@ -11386,6 +11514,7 @@ const FullLyricsPlayer = (() => {
       provider = `Provided by ${source.replace(/^Spicy Lyrics \((.+)\)$/, '$1')}`;
     }
 
+    if (loadedAm?.__youtifyHybrid) provider += ' · backing vocals: ' + loadedAm.__youtifyHybrid.source;
     credits.toggleAttribute('hidden', !source && !writers);
     $('fullLyricsSourceRow').toggleAttribute('hidden', !source);
     $('fullLyricsWritersRow').toggleAttribute('hidden', !writers);
