@@ -4620,6 +4620,7 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
               <select id="preferredLyricsSource" class="form-input" style="width:auto;max-width:100%;color-scheme:dark" onchange="window.DevSettingsPreferences?.setPreferredSource(this.value)">
                 <option value="auto">Automatic</option>
                 <option value="lrc.red">lrc.red</option>
+                <option value="apple music">Apple Music</option>
                 <option value="binilyrics">BiniLyrics</option>
                 <option value="spicy lyrics">Spicy Lyrics</option>
                 <option value="unison">Unison</option>
@@ -4627,6 +4628,10 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
                 <option value="lrclib">LRCLIB</option>
                 <option value="genius">Genius</option>
               </select>
+            </div>
+            <div class="setting-toggle-row">
+              <span class="setting-toggle-label"><span id="hybridLyricsLabel">Hybrid Lyrics</span><small>Combine word-synced main lyrics with matching timed backing vocals from Spicy Lyrics or another provider. Apply on the next song or lyrics refresh.</small></span>
+              <button class="toggle-slider" id="hybridLyricsBtn" type="button" role="switch" aria-labelledby="hybridLyricsLabel" aria-checked="false" onclick="window.DevSettingsPreferences?.toggle('hybridLyrics')"><span class="slider-thumb"></span></button>
             </div>
           </div>
         </section>
