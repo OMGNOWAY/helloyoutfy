@@ -265,6 +265,21 @@ class Utils {
     };
   }
 
+  static lyricsProviderLabel(attribution, source = attribution?.source || '', hybrid) {
+    let provider = source;
+    if (Array.isArray(attribution?.contributors)) {
+      const names = attribution.contributors.map(person => String(person?.username || '').trim()).filter(Boolean);
+      const handles = names.map(name => name.startsWith('@') ? name : `@${name}`);
+      provider = handles.length ? `Community lyrics · Made by ${handles.join(', ')}` : 'Community lyrics';
+    } else if (source && !/^(saved$|local\b)/i.test(source)) {
+      provider = `Provided by ${source.replace(/^Spicy Lyrics \((.+)\)$/, '$1')}`;
+    }
+
+    if (hybrid?.timingSource) provider += ' · syllable timing: ' + hybrid.timingSource;
+    if (hybrid?.backingSource) provider += ' · backing vocals: ' + hybrid.backingSource;
+    return provider;
+  }
+
   static lyricsBoundsNeedScroll(viewport, bounds, margin) {
     if (viewport.height <= 0 || bounds.height <= 0) return false;
     const top = viewport.top + margin, bottom = viewport.bottom - margin;
@@ -7187,6 +7202,7 @@ class UnifiedLyricsManager {
             this.currentSource = 'amlyrics';
             this.amActive = true;
             this.amTrackKey = this.getLyricsTrackId(track);
+            this.updateMiniAmCredit(el);
             this._lastAmT = null;
             this.amWordTimingStates = new WeakMap();
             this.placeAm();
@@ -7490,6 +7506,7 @@ class UnifiedLyricsManager {
                 this.currentSource = 'amlyrics';
                 this.amTrackKey = this.fetchingKey;
                 const el = this.amEl;
+                this.updateMiniAmCredit(el);
                 if (el && this.preferredAmSource(track)) {
                     try { await this.restorePreferredAmSource(el, track); }
                     catch (error) { console.warn('Could not restore preferred lyric source', error); }
@@ -8015,6 +8032,21 @@ class UnifiedLyricsManager {
         if (source === 'spotify' || source === 'musix') this.parsedLines = lyrics;
         await this.renderCachedLyrics(data, track, generation);
     }
+    setMiniLyricsCredit(label) {
+        for (const node of globalThis.document?.querySelectorAll?.('.mini-lyrics-credit') || []) {
+            if (node.textContent === label) continue;
+            node.textContent = label;
+            node.title = label;
+            node.hidden = !label;
+        }
+    }
+
+    updateMiniAmCredit(el) {
+        const track = queue[currentTrackIndex];
+        if (!el || this.amEl !== el || !track || this.amTrackKey !== this.getLyricsTrackId(track)) return;
+        this.setMiniLyricsCredit(Utils.lyricsProviderLabel(Utils.amLyricsCredits(el), el.lyricsSource, el.__youtifyHybrid));
+    }
+
     renderLyrics() {
         const container = document.getElementById('lyricsContent');
         if (!container) return;
@@ -8027,6 +8059,10 @@ class UnifiedLyricsManager {
 </div>
 <div class="lyrics-tools"><input class="lyrics-find" type="search" placeholder="Find a line…" aria-label="Find a lyric line" oninput="lyricsManager.filterLyrics(this)"><span class="lyrics-mode">${this.hasSyncedLyrics() ? 'Synced · click a line to seek' : 'Plain lyrics · timing unavailable'}</span></div>
 ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${idx}" ${!this.hasSyncedLyrics() ? '' : `role="button" tabindex="0" aria-label="Seek to line ${idx + 1}" onclick="lyricsManager.seekToLine(${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();lyricsManager.seekToLine(${idx})}"`}><span class="moveitalittle">${this.escapeHtml(line.text)}</span></div>`).join('')}`;
+        const track = queue[currentTrackIndex];
+        const saved = track && this.cache.get(this.getLyricsTrackId(track))?.amData;
+        const source = saved?.source || container.querySelector('.lyrics-source-label').textContent;
+        this.setMiniLyricsCredit(Utils.lyricsProviderLabel(saved, source));
         this.currentLineIndex = -1;
         this.handleTimeUpdate();
         this.updateFetchButtonVisibility();
@@ -8107,7 +8143,11 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             if (el._youtifySourceDiscovery) return;
             const next = el.availableSources?.[index];
             if (next) el.__youtifyHybrid = null;
-            if (!next || !el.isConnected || el.isLoading || next.lines === el.lyrics) return applySource(index);
+            if (!next || !el.isConnected || el.isLoading || next.lines === el.lyrics) {
+                const result = await applySource(index);
+                this.updateMiniAmCredit(el);
+                return result;
+            }
             const signal = el.fetchAbortController?.signal;
             // am-lyrics renders rows by index. Remove the outgoing rows before
             // applying the new timing so they can't retain old highlight paint.
@@ -8128,6 +8168,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             this._lastAmT = null;
             this.amWordTimingStates = new WeakMap();
             this.handleTimeUpdate();
+            this.updateMiniAmCredit(el);
             if (el.parentElement?.id === 'fullLyricsContent') this.jumpAmToCurrentLine(true);
         };
     }
@@ -8316,6 +8357,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             throw error;
         }
         if (this.amEl !== el || !this.isCurrentLyricsTrack(track) || el.lyrics !== result.lines) return false;
+        this.updateMiniAmCredit(el);
         this.parsedLines = this.amLinesToParsed(el.lyrics);
         this.currentLyrics = this.parsedLines;
         this.currentLineIndex = -1;
@@ -9631,6 +9673,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     }
 
     exitAm() {
+        this.setMiniLyricsCredit('');
         this.clearKaraoke();
         const el = this.amEl;
         el?.fetchAbortController?.abort();
@@ -11663,17 +11706,7 @@ const FullLyricsPlayer = (() => {
     const attribution = loadedAm ? Utils.amLyricsCredits(loadedAm) : saved;
     const source = String(attribution?.source || fallback?.textContent || '').trim();
     const writers = String(attribution?.songwriters || '').trim();
-    let provider = source;
-    if (Array.isArray(attribution?.contributors)) {
-      const names = attribution.contributors.map(person => String(person?.username || '').trim()).filter(Boolean);
-      const handles = names.map(name => name.startsWith('@') ? name : `@${name}`);
-      provider = handles.length ? `Community lyrics · Made by ${handles.join(', ')}` : 'Community lyrics';
-    } else if (source && !/^(saved$|local\b)/i.test(source)) {
-      provider = `Provided by ${source.replace(/^Spicy Lyrics \((.+)\)$/, '$1')}`;
-    }
-
-    if (loadedAm?.__youtifyHybrid?.timingSource) provider += ' · syllable timing: ' + loadedAm.__youtifyHybrid.timingSource;
-    if (loadedAm?.__youtifyHybrid?.backingSource) provider += ' · backing vocals: ' + loadedAm.__youtifyHybrid.backingSource;
+    const provider = Utils.lyricsProviderLabel(attribution, source, loadedAm?.__youtifyHybrid);
     credits.toggleAttribute('hidden', !source && !writers);
     $('fullLyricsSourceRow').toggleAttribute('hidden', !source);
     $('fullLyricsWritersRow').toggleAttribute('hidden', !writers);
