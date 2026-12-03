@@ -18691,7 +18691,7 @@ function open() {
   if (wideChat.matches && state.name && $("ycComposer").style.display !== "none") {
     $("ycInput").focus({ preventScroll: true });
   } else {
-    const heading = classicChat ? $("ycPanel").querySelector(".yc-classic-close") : $("ycWorkspaceTitle");
+    const heading = classicChat ? $("ycPanel").querySelector(".yc-classic-close") : $("ycWorkspace");
     heading?.focus({ preventScroll: true });
   }
 }
