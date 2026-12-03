@@ -4526,6 +4526,10 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/><path d="M8 5v4m8 1v4m-5 1v4" stroke-width="2.6"/></svg>
           Player
         </button>
+        <button type="button" class="settings-tab" role="tab" id="settings-tab-library" aria-controls="settings-library" aria-selected="false" tabindex="-1">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+          Library
+        </button>
         <button type="button" class="settings-tab" role="tab" id="settings-tab-chat" aria-controls="settings-chat" aria-selected="false" tabindex="-1">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a8 8 0 0 1-8 8 8.2 8.2 0 0 1-3.5-.8L4 20l1.3-4a8 8 0 1 1 14.7-4.5Z"/></svg>
           Chat
@@ -4574,20 +4578,7 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
           </div>
           <div class="dialog-card settings-card settings-section">
             <h4 class="dialog-card-title">Display</h4>
-            <div id="settingsAppearanceToggles">
-            <div class="setting-toggle-row">
-              <span class="setting-toggle-label"><span id="aabLabel">Album Art Background</span></span>
-              <button class="toggle-slider" id="aab" type="button" role="switch" aria-labelledby="aabLabel" aria-checked="false" onclick="noAlbumArtBackground()">
-                <span class="slider-thumb"></span>
-              </button>
-            </div>
-            <div class="setting-toggle-row">
-              <span class="setting-toggle-label"><span id="sidebarPosBtnLabel">Sidebar at Bottom</span></span>
-              <button class="toggle-slider" id="sidebarPosBtn" type="button" role="switch" aria-labelledby="sidebarPosBtnLabel" aria-checked="false" onclick="toggleSidebarPosition()">
-                <span class="slider-thumb"></span>
-              </button>
-            </div>
-            </div>
+            <div id="settingsAppearanceToggles"></div>
           </div>
         </section>
         <section class="settings-page dialog-stack" id="settings-player" role="tabpanel" aria-labelledby="settings-tab-player" hidden>
@@ -4598,6 +4589,25 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
               <button class="toggle-slider" id="performanceModeBtn" type="button" role="switch" aria-labelledby="performanceModeBtnLabel" aria-checked="false" onclick="togglePerformanceMode()">
                 <span class="slider-thumb"></span>
               </button>
+            </div>
+            <div class="setting-toggle-row">
+              <span class="setting-toggle-label"><span id="preloadLyricsLabel">Preload nearby lyrics</span><small>Load lyrics for the next and previous track in advance. Turn off to reduce background requests.</small></span>
+              <button class="toggle-slider" id="preloadLyricsBtn" type="button" role="switch" aria-labelledby="preloadLyricsLabel" aria-checked="true" onclick="window.DevSettingsPreferences?.toggle('preloadLyrics')"><span class="slider-thumb"></span></button>
+            </div>
+          </div>
+        </section>
+        <section class="settings-page dialog-stack" id="settings-library" role="tabpanel" aria-labelledby="settings-tab-library" hidden>
+          <h3>Library</h3>
+          <div class="dialog-card settings-card settings-section">
+            <h4 class="dialog-card-title">Music folder</h4>
+            <p class="dialog-card-description" id="savedFolderStatus" role="status">Checking saved folder…</p>
+            <p class="dialog-card-description">Reset the remembered folder so you can choose another one using Import Folder. Music files and currently loaded tracks are not deleted.</p>
+            <div class="dialog-actions">
+              <button class="btn secondary" type="button" id="resetSavedFolderBtn" onclick="window.resetSavedMusicFolder?.()" disabled>Reset saved folder</button>
+            </div>
+            <div class="setting-toggle-row">
+              <span class="setting-toggle-label"><span id="autoRestoreFolderLabel">Load folder on startup</span><small>Automatically load your saved music folder when access is granted.</small></span>
+              <button class="toggle-slider" id="autoRestoreFolderBtn" type="button" role="switch" aria-labelledby="autoRestoreFolderLabel" aria-checked="true" onclick="window.DevSettingsPreferences?.toggle('restoreFolder')"><span class="slider-thumb"></span></button>
             </div>
           </div>
         </section>
