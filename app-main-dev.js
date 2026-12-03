@@ -1272,9 +1272,9 @@ let trebleNode = null;
 let eqSettings = { bass: 0, mid: 0, treble: 0, gain: 1 };
 let waveformData = new Map();
 let lyricsManager = null;
-let albumArtBackground = localStorage.getItem('youtifiy_aab') === 'on';
+let albumArtBackground = false; // Deprecated in the dev layout.
 let performanceModeEnabled = localStorage.getItem('youtify_performance_mode') === 'on';
-let sidebarBottom = localStorage.getItem('youtify_sidebar_bottom') === 'on';
+let sidebarBottom = false; // Deprecated in the dev layout.
 
 let playStats = { totalPlays: 0, totalTime: 0, trackStats: {} };
 let playHistory = [];
@@ -5954,6 +5954,8 @@ class SettingsManager {
     if (!modal.classList.contains('active')) SettingsManager.opener = document.activeElement;
     modal.classList.add('active');
     window.ChristmasTheme?.ensureToggle();
+    window.DevSettingsPreferences?.sync();
+    window.refreshSavedFolderSetting?.();
     addLyricsSettings();
     [['apiKeyInput', apiKey], ['FileURLinput', svgfile], ['appTitleInput', document.title]].forEach(([id, value]) => {
       const input = document.getElementById(id);
@@ -6956,7 +6958,7 @@ class UnifiedLyricsManager {
     updateLyricPreloads() {
         const jobs = this.lyricPreloads ||= new Map();
         const current = queue[currentTrackIndex];
-        const neighbors = this.getLyricNeighbors();
+        const neighbors = window.DevSettingsPreferences?.enabled('preloadLyrics') === false ? [] : this.getLyricNeighbors();
         this.lyricPreloadWindow = new Set([current, ...neighbors].filter(Boolean).map(track => this.getLyricsTrackId(track)));
         for (const [key, job] of jobs) {
             if (this.lyricPreloadWindow.has(key)) continue;
@@ -9660,6 +9662,34 @@ function toggleLyrics() {
 }
 
 // ============================================================================
+// DEV SETTINGS PREFERENCES
+// ============================================================================
+(function () {
+  const options = {
+    restoreFolder: { key: 'youtify_restore_folder', id: 'autoRestoreFolderBtn' },
+    preloadLyrics: { key: 'youtify_preload_lyrics', id: 'preloadLyricsBtn' }
+  };
+  const values = Object.fromEntries(Object.entries(options).map(([name, option]) => {
+    try { return [name, localStorage.getItem(option.key) !== 'off']; }
+    catch { return [name, true]; }
+  }));
+  function sync() {
+    for (const [name, option] of Object.entries(options)) {
+      document.getElementById(option.id)?.setAttribute('aria-checked', String(values[name]));
+    }
+  }
+  function toggle(name) {
+    if (!Object.prototype.hasOwnProperty.call(options, name)) return;
+    values[name] = !values[name];
+    try { localStorage.setItem(options[name].key, values[name] ? 'on' : 'off'); } catch {}
+    sync();
+    if (name === 'preloadLyrics') lyricsManager?.updateLyricPreloads();
+  }
+  window.DevSettingsPreferences = { enabled: name => values[name] !== false, toggle, sync };
+  sync();
+})();
+
+// ============================================================================
 // FOLDER PICKER INTEGRATION
 // ============================================================================
 
@@ -9694,6 +9724,51 @@ function toggleLyrics() {
     });
   }
 
+  // Forget only the saved directory reference; never modify files on disk.
+  async function kvDelete(key) {
+    const db = await kvOpen();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('kv', 'readwrite');
+      tx.oncomplete = () => resolve();
+      tx.onabort = tx.onerror = () => reject(tx.error || new Error('Folder reset failed'));
+      tx.objectStore('kv').delete(key);
+    });
+  }
+
+  let folderBusy = false;
+  let statusGeneration = 0;
+  window.refreshSavedFolderSetting = async function () {
+    const status = document.getElementById('savedFolderStatus');
+    const reset = document.getElementById('resetSavedFolderBtn');
+    if (!status || !reset) return;
+    const generation = ++statusGeneration;
+    reset.disabled = true;
+    if (folderBusy) { status.textContent = 'Working with your folder…'; return; }
+    try {
+      const handle = await kvGet('folderHandle');
+      if (generation !== statusGeneration) return;
+      status.textContent = handle ? `Saved folder: ${handle.name}` : 'No saved folder';
+      reset.disabled = !handle || folderBusy;
+    } catch (error) {
+      if (generation === statusGeneration) status.textContent = 'Could not read the saved folder.';
+    }
+  };
+  window.resetSavedMusicFolder = async function () {
+    if (folderBusy) return;
+    folderBusy = true;
+    void window.refreshSavedFolderSetting();
+    try {
+      await kvDelete('folderHandle');
+      toast('Saved folder reset. Import Folder to select a new one.');
+    } catch (error) {
+      console.error('Folder reset failed:', error);
+      toast('Could not reset the saved folder');
+    } finally {
+      folderBusy = false;
+      void window.refreshSavedFolderSetting();
+    }
+  };
+
   // Scan a directory handle and add audio files as tracks
   async function loadTracksFromHandle(dirHandle) {
     let count = 0;
@@ -9722,6 +9797,9 @@ function toggleLyrics() {
 
   // Called by the "Open Folder" button in the UI
   window.openFolderPicker = async function () {
+    if (folderBusy) { toast('A folder operation is already in progress'); return; }
+    folderBusy = true;
+    void window.refreshSavedFolderSetting();
     try {
       // Try to re-use the previously saved handle first (requires a user gesture,
       // which the button click satisfies). This avoids forcing the user to navigate
@@ -9743,6 +9821,9 @@ function toggleLyrics() {
       await loadTracksFromHandle(handle);
     } catch (err) {
       if (err.name !== 'AbortError') { console.error('Folder picker error:', err); toast('Could not open folder'); }
+    } finally {
+      folderBusy = false;
+      void window.refreshSavedFolderSetting();
     }
   };
 
@@ -9804,7 +9885,13 @@ function toggleLyrics() {
       streamingManager
     };
 
-    // Try to restore the previously picked folder
+    // Restore only if enabled, and never request permissions without a user gesture.
+    if (folderBusy || window.DevSettingsPreferences?.enabled('restoreFolder') === false) {
+      void window.refreshSavedFolderSetting();
+      return;
+    }
+    folderBusy = true;
+    void window.refreshSavedFolderSetting();
     try {
       const savedHandle = await kvGet('folderHandle');
       if (!savedHandle) { console.log('No saved folder handle'); return; }
@@ -9816,13 +9903,12 @@ function toggleLyrics() {
       } else {
         console.log('📂 Folder handle exists but needs re-grant — user must open folder again');
         toast('⚠ Pick your music folder again to reload songs ⚠');
-        try {
-        setTimeout(openFolderPicker(), 5000);
-        } catch (e) {
-          console.log(e);
-        }
       }
     } catch (error) { console.error('Failed to restore folder:', error); }
+    finally {
+      folderBusy = false;
+      void window.refreshSavedFolderSetting();
+    }
 
     console.log('✅ Folder picker integration ready');
   }
