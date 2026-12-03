@@ -8187,7 +8187,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     }
     async maybeApplyHybridLyrics(el, track, cachedHybrid = null) {
         if (!this.hybridLyricsEnabled() || this.amEl !== el || !this.isCurrentLyricsTrack(track) ||
-            /^Local(?:\s|$)|^Spicy Lyrics/i.test(el.lyricsSource || '') || this.amSyncQuality(el.lyrics) !== 3) return false;
+            /^Local(?:\s|$)/i.test(el.lyricsSource || '') || this.amSyncQuality(el.lyrics) !== 3) return false;
         const original = el.lyrics, baseSource = el.lyricsSource, generation = this.trackLoadGeneration;
         const fresh = () => this.hybridLyricsEnabled() && this.amEl === el && this.isCurrentLyricsTrack(track) &&
             this.trackLoadGeneration === generation && el.lyrics === original && el.lyricsSource === baseSource;
@@ -8196,16 +8196,21 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             result = { lines: JSON.parse(JSON.stringify(cachedHybrid.lines)), count: cachedHybrid.count };
             donorSource = cachedHybrid.source;
         } else {
-            const donors = () => (el.availableSources || []).filter(source => /^Spicy Lyrics/i.test(source.source || '') &&
+            const donors = () => (el.availableSources || []).filter(source => source.source !== baseSource && source.lines !== original &&
                 this.amSyncQuality(source.lines) === 3 && source.lines.some(line => line.backgroundText?.length));
-            if (!donors().length && !el.hasFetchedAllProviders) {
+            if (!donors().some(source => /^Spicy Lyrics/i.test(source.source || '')) && !el.hasFetchedAllProviders) {
                 try { await this.discoverAmSources(el, track); }
                 catch (error) { console.warn('Hybrid lyric provider discovery incomplete', error); }
             }
             if (!fresh()) return false;
-            for (const donor of donors()) {
-                const candidate = this.mergeHybridLyrics(original, donor.lines);
-                if (candidate && (!result || candidate.count > result.count)) { result = candidate; donorSource = donor.source; }
+            // Prefer Spicy as the backing-vocal donor; otherwise use the best matching provider.
+            const all = donors();
+            for (const group of [all.filter(source => /^Spicy Lyrics/i.test(source.source || '')), all.filter(source => !/^Spicy Lyrics/i.test(source.source || ''))]) {
+                for (const donor of group) {
+                    const candidate = this.mergeHybridLyrics(original, donor.lines);
+                    if (candidate && (!result || candidate.count > result.count)) { result = candidate; donorSource = donor.source; }
+                }
+                if (result) break;
             }
         }
         if (!result || !fresh()) return false;
