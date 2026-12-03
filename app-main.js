@@ -4247,6 +4247,14 @@ function queueDragEnd(e) {
 // TRACK MANAGER — file import, metadata, info modal, duplicates
 // ============================================================================
 
+function hasId3v2Header(bytes) {
+  return bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33;
+}
+
+function hasId3v1Tag(bytes) {
+  return bytes.length === 128 && bytes[0] === 0x54 && bytes[1] === 0x41 && bytes[2] === 0x47;
+}
+
 const writeMp3Tags = (() => {
   // Patch ID3 tags without decoding audio or reserializing unrelated frames.
   const textFrames = { title: 'TIT2', artist: 'TPE1', album: 'TALB' };
@@ -4339,7 +4347,7 @@ const writeMp3Tags = (() => {
     const tags = [];
     let audioStart = 0;
     let header = new Uint8Array(await file.slice(0, 10).arrayBuffer());
-    while (header[0] === 0x49 && header[1] === 0x44 && header[2] === 0x33) {
+    while (hasId3v2Header(header)) {
       const version = header[3];
       if (header.length < 10 || (version !== 3 && version !== 4) || header[4] !== 0 || header[5] !== 0) {
         throw new Error('This MP3 uses an unsupported ID3 tag layout.');
@@ -4352,13 +4360,22 @@ const writeMp3Tags = (() => {
       header = new Uint8Array(await file.slice(audioStart, audioStart + 10).arrayBuffer());
     }
 
+    // Some encoders leave zero padding before the first MPEG frame. Probe past
+    // it for validation, but keep audioStart unchanged so those bytes survive.
+    let probe = audioStart;
+    while (header[0] === 0) {
+      const block = new Uint8Array(await file.slice(probe, probe + 65536).arrayBuffer());
+      const first = block.findIndex(byte => byte !== 0);
+      probe += first < 0 ? block.length : first;
+      header = new Uint8Array(await file.slice(probe, probe + 4).arrayBuffer());
+    }
     if (header.length < 4 || header[0] !== 0xff || (header[1] & 0xe6) !== 0xe2 ||
         (header[1] & 0x18) === 0x08 || (header[2] & 0xf0) === 0xf0 || (header[2] & 0x0c) === 0x0c) {
       throw new Error('The file does not have a recognizable MP3 audio header.');
     }
 
     const legacy = new Uint8Array(await file.slice(-128).arrayBuffer());
-    const hasLegacyTag = legacy.length === 128 && legacy[0] === 0x54 && legacy[1] === 0x41 && legacy[2] === 0x47;
+    const hasLegacyTag = hasId3v1Tag(legacy);
     if (tags.length === 0) {
       const initial = {};
       if (hasLegacyTag) {
@@ -4419,12 +4436,20 @@ class TrackManager {
     };
   }
 
+  static async needsFirstMp3Tag(file) {
+    const [head, tail] = await Promise.all([
+      file.slice(0, 3).arrayBuffer(),
+      file.slice(-128).arrayBuffer()
+    ]);
+    return !hasId3v2Header(new Uint8Array(head)) && !hasId3v1Tag(new Uint8Array(tail));
+  }
+
   static extractMetadata(file) {
     return new Promise((resolve) => {
       if (typeof jsmediatags === 'undefined') { resolve({}); return; }
       jsmediatags.read(file, {
         onSuccess: (tag) => {
-          const tags = tag.tags;
+          const tags = tag?.tags || {};
           let picture = '';
           if (tags.picture) {
             const { data, format } = tags.picture;
@@ -4457,6 +4482,7 @@ class TrackManager {
     const modal = Utils.createModal('Track Info', true, () => URL.revokeObjectURL(previewUrl));
     const onDisk = track.type === 'folder' && Boolean(track.fileHandle);
     const mp3 = /\.mp3$/i.test(track.fileHandle?.name || track._fileName || '');
+    const firstTag = onDisk && track.needsFirstMp3Tag;
 
     modal.body.innerHTML = `
       <div class="track-info-modal dialog-stack">
@@ -4504,7 +4530,11 @@ class TrackManager {
     const saved = {};
     for (const [field, input] of Object.entries(inputs)) {
       input.value = track[field] || '';
-      saved[field] = input.value;
+      if (firstTag && field !== 'title') {
+        input.placeholder = track[field] || '';
+        input.value = '';
+      }
+      saved[field] = firstTag ? '' : input.value;
     }
     coverImage.src = track.albumArt || '';
 
@@ -4589,6 +4619,7 @@ class TrackManager {
     }
     if (handle) {
       changes.fileSize = await writeMp3Tags(handle, edits, cover);
+      changes.needsFirstMp3Tag = false;
     }
 
     Object.assign(track, changes);
@@ -9704,11 +9735,13 @@ function toggleLyrics() {
       if (entry.kind !== 'file') continue;
       let file;
       try { file = await entry.getFile(); } catch { continue; }
-      if (!file.type.startsWith('audio/')) continue;
+      const mp3 = /\.mp3$/i.test(file.name);
+      if (!file.type.startsWith('audio/') && !mp3) continue;
       // Skip if already in tracks (by filename + size)
       if (tracks.find(t => t._fileName === file.name && t.fileSize === file.size)) continue;
       try {
         const track = await TrackManager.processAudioFile(file);
+        if (mp3) track.needsFirstMp3Tag = await TrackManager.needsFirstMp3Tag(file);
         track.type = 'folder';
         track.fileHandle = entry;   // FileSystemFileHandle — used to getFile() on playback
         track._fileName = file.name;
