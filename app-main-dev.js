@@ -8108,12 +8108,41 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             if (el.parentElement?.id === 'fullLyricsContent') this.jumpAmToCurrentLine(true);
         };
     }
+    manualAmSource(track) {
+        try { return JSON.parse(localStorage.getItem('youtify_lyric_sources') || '{}')[this.getLyricsTrackId(track)] || ''; }
+        catch { return ''; }
+    }
     preferredAmSource(track) {
-        try {
-            const manual = JSON.parse(localStorage.getItem('youtify_lyric_sources') || '{}')[this.getLyricsTrackId(track)];
-            if (manual) return manual;
-        } catch {}
-        return window.DevSettingsPreferences?.preferredSource() || '';
+        return this.manualAmSource(track) || window.DevSettingsPreferences?.preferredSource() || '';
+    }
+    amSyncQuality(lines) {
+        if (!Array.isArray(lines) || !lines.length) return 0;
+        const timed = (start, end) => Number.isFinite(Number(start)) && Number.isFinite(Number(end)) && Number(end) > Number(start) && start != null && end != null;
+        const lineTimed = lines.some(line => Number(line.timestamp) > 0 || timed(line.timestamp, line.endtime) || (Array.isArray(line.text) && line.text.some(word => timed(word.timestamp, word.endtime))));
+        if (!lineTimed) return 1;
+        const wordTimed = lines.some(line => {
+            if (line.isWordSynced === false || !Array.isArray(line.text)) return false;
+            const words = line.text.filter(word => !word.lineSynced && timed(word.timestamp, word.endtime));
+            if (line.isWordSynced === true && words.length) return true;
+            return words.length > 1 && new Set(words.map(word => `${word.timestamp}:${word.endtime}`)).size > 1;
+        });
+        return wordTimed ? 3 : 2;
+    }
+    bestPreferredAmSourceIndex(el, preference, manual = false) {
+        const list = el.availableSources || [];
+        const matches = source => this.matchesPreferredAmSource(el, source, preference);
+        const currentQuality = this.amSyncQuality(el.lyrics);
+        let best = -1, bestQuality = currentQuality, bestPreferred = matches(el.lyricsSource);
+        // A user explicitly choosing a source for a song overrides automatic ranking.
+        if (manual) return bestPreferred ? -1 : list.findIndex(item => matches(item.source) && this.amSyncQuality(item.lines) > 0);
+        for (let i = 0; i < list.length; i++) {
+            const item = list[i], quality = this.amSyncQuality(item.lines), preferred = matches(item.source);
+            if (!quality) continue;
+            if (quality > bestQuality || (quality === bestQuality && preferred && !bestPreferred)) {
+                best = i; bestQuality = quality; bestPreferred = preferred;
+            }
+        }
+        return best;
     }
     matchesPreferredAmSource(el, actual, preferred) {
         const normalize = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -8161,6 +8190,12 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             const index = el.availableSources.findIndex(source => source.source === displayed.source);
             if (index >= 0) {
                 if (el.availableSources[index] !== displayed) {
+                    // Keep both variants: the same provider can have a better sync version.
+                    if (this.amSyncQuality(el.availableSources[index].lines) > this.amSyncQuality(displayed.lines)) {
+                        el.availableSources = [...el.availableSources, displayed];
+                        el.currentSourceIndex = el.availableSources.length - 1;
+                        return;
+                    }
                     el.availableSources = el.availableSources.map((source, i) => i === index ? displayed : source);
                 }
                 el.currentSourceIndex = index;
@@ -8180,14 +8215,23 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     }
     async restorePreferredAmSource(el, track) {
         const preference = this.preferredAmSource(track);
+        const manual = !!this.manualAmSource(track);
         const matches = actual => this.matchesPreferredAmSource(el, actual, preference);
-        if (!preference || /^Local(?:\s|$)/i.test(el.lyricsSource || '') || matches(el.lyricsSource)) return false;
-        const find = () => el.availableSources?.findIndex(source => matches(source.source)) ?? -1;
-        if (find() < 0) await this.discoverAmSources(el, track);
-        const index = find();
-        if (index < 0 || this.amEl !== el || !this.isCurrentLyricsTrack(track) || preference !== this.preferredAmSource(track)) return false;
+        if (!preference || /^Local(?:\s|$)/i.test(el.lyricsSource || '')) return false;
+        if (matches(el.lyricsSource) && (manual || this.amSyncQuality(el.lyrics) === 3)) return false;
+        const hasIdeal = () => (el.availableSources || []).some(item => matches(item.source) && this.amSyncQuality(item.lines) === 3);
+        if (!el.hasFetchedAllProviders && (manual ? !(el.availableSources || []).some(item => matches(item.source) && this.amSyncQuality(item.lines)) : !hasIdeal())) {
+            try { await this.discoverAmSources(el, track); }
+            catch (error) { console.warn('Preferred lyric provider discovery incomplete', error); }
+        }
+        if (this.amEl !== el || !this.isCurrentLyricsTrack(track) || preference !== this.preferredAmSource(track) || manual !== !!this.manualAmSource(track)) return false;
+        const index = this.bestPreferredAmSourceIndex(el, preference, manual);
+        if (index < 0) return false;
+        const target = el.availableSources[index];
+        // Never replace a better-timed version just to satisfy the global preference.
+        if (!manual && this.amSyncQuality(target.lines) < this.amSyncQuality(el.lyrics)) return false;
         await el.applySourceAtIndex(index);
-        return this.amEl === el && this.isCurrentLyricsTrack(track) && matches(el.lyricsSource);
+        return this.amEl === el && this.isCurrentLyricsTrack(track) && el.lyricsSource === target.source && el.currentSourceIndex === index;
     }
     async selectAmSource(el, track, source) {
         if (this.amEl !== el || !this.isCurrentLyricsTrack(track)) return false;
