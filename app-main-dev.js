@@ -17902,7 +17902,7 @@ function isAdmin() { return !!state.uid && ADMIN_UIDS.includes(state.uid); }
 
 function initAdmin() {
   if (!isAdmin() || !db || !dbfns) return null;
-  if (document.getElementById("ycAdmBtn")) return null;
+  if (document.getElementById("ycAdmOverlay")) return null;
 
   const { ref, onValue, push, set: dbSet, update, remove, get, query, limitToLast } = dbfns;
   const SYS_UID = "system", SYS_NAME = "Youtify";
@@ -18110,11 +18110,22 @@ function initAdmin() {
   });
 
   /* ---------- skeleton ---------- */
-  const btn = h("button", { id: "ycAdmBtn", type: "button", onclick: () => toggle(true) }, "Admin", h("span", { class: "n", id: "ycAdmN" }));
+  const launchers = document.querySelectorAll("#sidebar [data-admin-launcher]");
+  let returnFocus;
+  function openFromNav(event) {
+    const menu = event.currentTarget.closest("[popover]");
+    returnFocus = menu ? $a("layoutMobileToolsToggle") : event.currentTarget;
+    menu?.hidePopover();
+    toggle(true);
+  }
+  for (const launcher of launchers) {
+    launcher.hidden = false;
+    launcher.addEventListener("click", openFromNav);
+  }
   const overlay = h("div", { id: "ycAdmOverlay", class: "app-dialog-overlay", onclick: (e) => { if (e.target === overlay) toggle(false); } });
   const panel = h("div", { id: "ycAdm", class: "app-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "ycAdmTitle" });
   overlay.appendChild(panel);
-  document.body.append(btn, overlay);
+  document.body.append(overlay);
   overlay.addEventListener("keydown", event => Utils.handleDialogKeys(event, overlay, () => toggle(false)));
 
   function toggle(on) {
@@ -18124,7 +18135,7 @@ function initAdmin() {
       build();
       panel.querySelector(".top button").focus({ preventScroll: true });
     } else {
-      btn.focus({ preventScroll: true });
+      returnFocus?.focus({ preventScroll: true });
     }
   }
 
@@ -18369,8 +18380,10 @@ function initAdmin() {
   /* little red dot on the button when people are outdated */
   function refreshBadge() {
     const n = outdatedPeople().length;
-    btn.classList.toggle("alert", n > 0);
-    const s = $a("ycAdmN"); if (s) s.textContent = String(n);
+    for (const launcher of launchers) {
+      launcher.querySelector(".yc-nav-pip").textContent = n ? String(n) : "";
+      launcher.setAttribute("aria-label", n ? `Admin, ${n} on an older version` : "Admin");
+    }
   }
 
   /* ---------- live data ---------- */
@@ -18386,7 +18399,11 @@ function initAdmin() {
   return function teardownAdmin() {
     clearInterval(tick);
     unsubs.forEach((u) => { try { if (typeof u === "function") u(); } catch (e) {} });
-    btn.remove(); overlay.remove();
+    for (const launcher of launchers) {
+      launcher.hidden = true;
+      launcher.removeEventListener("click", openFromNav);
+    }
+    overlay.remove();
   };
 }
 

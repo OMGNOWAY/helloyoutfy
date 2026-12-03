@@ -2357,6 +2357,11 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
         <line x1="12" y1="19" x2="20" y2="19"></line>
     </svg>
   </div>
+      <button id="ycAdmBtn" class="nav-item-click" type="button" data-admin-launcher aria-haspopup="dialog" aria-controls="ycAdm" aria-label="Admin" title="Admin" hidden>
+        <span class="nav-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v5c0 5 4 8.5 8 10 4-1.5 8-5 8-10V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></span>
+        <span class="btn-text">Admin</span>
+        <span class="yc-nav-pip"></span>
+      </button>
       <input type="file" id="fileInput" accept="audio/*" multiple="">
       <input type="file" id="folderInput" webkitdirectory="" directory="" multiple="">
       </div>
@@ -2370,6 +2375,7 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
       <button type="button" data-open-sidecar aria-haspopup="dialog" aria-controls="sidecarDialog">Sidecar</button>
       <button type="button" onclick="this.parentElement.hidePopover(); showChangelogModal(true)">Changelog</button>
       <button type="button" onclick="this.parentElement.hidePopover(); DevConsole.toggle()">Developer console</button>
+      <button type="button" data-admin-launcher aria-haspopup="dialog" aria-controls="ycAdm" hidden>Admin <span class="yc-nav-pip"></span></button>
     </div>
     <div class="nav-item-click" data-view="none" onclick="openSettings()" style="margin-top:auto;">
       <span class="nav-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -3971,39 +3977,6 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
     color: var(--bg-primary, #111820);
   }
   body.performance-mode #fullLyricsPlayer :is(.full-lyrics-topbar, .full-lyrics-queue) { background: var(--bg-secondary, #222); }
-  body.full-lyrics-open #ycAdmBtn {
-    --full-lyrics-unit: min(calc(100vw / 1366), calc(100dvh / 768));
-    top: calc(14 * var(--full-lyrics-unit));
-    right: calc(14 * var(--full-lyrics-unit));
-    bottom: auto;
-    left: auto;
-    padding: calc(9 * var(--full-lyrics-unit)) calc(14 * var(--full-lyrics-unit));
-    border-width: var(--full-lyrics-unit);
-    border-radius: calc(99 * var(--full-lyrics-unit));
-    font-size: calc(13 * var(--full-lyrics-unit));
-  }
-  @media (min-aspect-ratio: 1/1) {
-    body.full-lyrics-open:has(#fullLyricsPlayer[data-player-side="right"]:not([data-layout="compact"])) #ycAdmBtn {
-      left: calc(14 * var(--full-lyrics-unit));
-      right: auto;
-    }
-  }
-  @media (max-aspect-ratio: 1/1) {
-    body.full-lyrics-open #ycAdmBtn {
-      --full-lyrics-unit: min(calc(100vw / 375), calc(100dvh / 667));
-      left: auto;
-      right: calc(14 * var(--full-lyrics-unit));
-    }
-  }
-  body.full-lyrics-open #ycAdmBtn .n {
-    margin-left: calc(6 * var(--full-lyrics-unit));
-    padding-inline: calc(6 * var(--full-lyrics-unit));
-    border-radius: calc(9 * var(--full-lyrics-unit));
-    font-size: calc(11 * var(--full-lyrics-unit));
-  }
-  @media (orientation: landscape) and (hover: none) and (pointer: coarse) {
-    body.full-lyrics-open #ycAdmBtn { --full-lyrics-unit: min(calc(100vw / 667), calc(100dvh / 375)); }
-  }
   @media (prefers-reduced-motion: reduce) {
     #fullLyricsPlayer, #fullLyricsPlayer * { transition: none !important; animation: none !important; }
     #fullLyricsPlayer :is(#fullLyricsContent, #fullLyricsQueuePanel, #fullLyricsEndingInfo, #fullLyricsCredits, #fullLyricsNextTrack) { translate: none; }
@@ -4724,14 +4697,12 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
 <div id="PDpopup">
 </div>
 <style id="youtifyToolPanels">
-#ycAdmBtn {
-  position:fixed; left:14px; bottom:14px; z-index:99990; padding:9px 16px; border-radius:999px;
-  background:var(--tool-surface); color:var(--tool-ink); border:1px solid var(--tool-edge);
-  font:inherit; font-size:13px; font-weight:650; cursor:pointer;
+#app #sidebar [data-admin-launcher][hidden] { display:none !important; }
+#app #ycAdmBtn { position:relative; background:transparent; font-family:inherit; }
+#ycAdmBtn .yc-nav-pip { position:absolute; top:0; right:0; }
+@media (max-width:860px) {
+  body.big-lyrics-layout #app #sidebar #ycAdmBtn { display:none; }
 }
-#ycAdmBtn:hover { border-color:var(--tool-accent); }
-#ycAdmBtn .n { display:none; margin-left:5px; padding:2px 6px; border-radius:9px; color:var(--tool-surface); background:var(--tool-ink); }
-#ycAdmBtn.alert .n { display:inline; }
 #ycAdmOverlay.app-dialog-overlay { z-index:99991; }
 #ycAdm.app-dialog { --dialog-width:56rem; height:min(40rem, calc(100dvh - 2 * var(--dialog-gutter))); grid-template-rows:auto minmax(0,1fr); font-family:inherit; }
 #ycAdm *{box-sizing:border-box}
@@ -4777,7 +4748,7 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
 #ycAdm .ver{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:13px}
 #ycAdm .ver input[type=text]{width:90px}
 #ycAdm .ver label{display:flex;gap:6px;align-items:center;margin:0;opacity:.8}
-:is(#ycAdmBtn, #ycAdm, #devConsole) {
+:is(#ycAdm, #devConsole) {
   --tool-ink:var(--layout-ink,var(--text-primary)); --tool-muted:var(--layout-muted,var(--text-secondary));
   --tool-edge:var(--layout-edge,var(--border)); --tool-inset:var(--layout-inset-surface,var(--bg-secondary));
   --tool-surface:var(--layout-solid,var(--bg-secondary)); --tool-accent:var(--layout-focus,var(--accent));
