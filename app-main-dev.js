@@ -6958,7 +6958,7 @@ class UnifiedLyricsManager {
     updateLyricPreloads() {
         const jobs = this.lyricPreloads ||= new Map();
         const current = queue[currentTrackIndex];
-        const neighbors = window.DevSettingsPreferences?.enabled('preloadLyrics') === false ? [] : this.getLyricNeighbors();
+        const neighbors = this.getLyricNeighbors();
         this.lyricPreloadWindow = new Set([current, ...neighbors].filter(Boolean).map(track => this.getLyricsTrackId(track)));
         for (const [key, job] of jobs) {
             if (this.lyricPreloadWindow.has(key)) continue;
@@ -7184,6 +7184,18 @@ class UnifiedLyricsManager {
             this.applyAmbient(track);
             this.handleTimeUpdate();
             this.updateFetchButtonVisibility();
+            // Display cached lyrics first, then look up a preferred provider if needed.
+            if (this.preferredAmSource(track) && !el.hasFetchedAllProviders) {
+                try {
+                    const changed = await this.restorePreferredAmSource(el, track);
+                    if (!stale() && changed && this.amEl === el) {
+                        const parsedLines = this.amLinesToParsed(el.lyrics);
+                        await this.rememberLyrics(track, { lyrics: parsedLines, parsedLines,
+                            source: el.cachedIsUnsynced ? 'saved-amlyrics-text' : 'saved-amlyrics',
+                            amData: { version: 1, lines: JSON.parse(JSON.stringify(el.lyrics)), ...Utils.amLyricsCredits(el) } });
+                    }
+                } catch (error) { console.warn('Could not restore preferred lyric source', error); }
+            }
         } catch (error) {
             if (stale()) return;
             console.warn('Saved lyric renderer unavailable; using saved lines', error);
@@ -8097,8 +8109,23 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         };
     }
     preferredAmSource(track) {
-        try { return JSON.parse(localStorage.getItem('youtify_lyric_sources') || '{}')[this.getLyricsTrackId(track)] || ''; }
-        catch { return ''; }
+        try {
+            const manual = JSON.parse(localStorage.getItem('youtify_lyric_sources') || '{}')[this.getLyricsTrackId(track)];
+            if (manual) return manual;
+        } catch {}
+        return window.DevSettingsPreferences?.preferredSource() || '';
+    }
+    matchesPreferredAmSource(el, actual, preferred) {
+        const normalize = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const actualKey = normalize(actual), preferredKey = normalize(preferred);
+        if (!preferredKey) return false;
+        if (actualKey === preferredKey) return true;
+        // Provider labels may include upstream source or sync type, e.g. Spicy Lyrics (Apple Music).
+        if (['lrcred','binilyrics','spicylyrics','unison','lyricsplus','lrclib','genius'].includes(preferredKey)) {
+            if (actualKey.startsWith(preferredKey)) return true;
+        }
+        const key = value => normalize(el.constructor.getSourceKey?.(value) || value);
+        return key(actual) === key(preferred);
     }
     async discoverAmSources(el, track) {
         if (el._youtifySourceDiscovery) return el._youtifySourceDiscovery;
@@ -8152,13 +8179,15 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         return el._youtifySourceDiscovery;
     }
     async restorePreferredAmSource(el, track) {
-        const key = source => el.constructor.getSourceKey?.(source) || String(source).toLowerCase();
-        const preference = key(this.preferredAmSource(track));
-        if (!preference || preference === key(el.lyricsSource)) return;
-        const find = () => el.availableSources?.findIndex(source => key(source.source) === preference) ?? -1;
+        const preference = this.preferredAmSource(track);
+        const matches = actual => this.matchesPreferredAmSource(el, actual, preference);
+        if (!preference || /^Local(?:\s|$)/i.test(el.lyricsSource || '') || matches(el.lyricsSource)) return false;
+        const find = () => el.availableSources?.findIndex(source => matches(source.source)) ?? -1;
         if (find() < 0) await this.discoverAmSources(el, track);
         const index = find();
-        if (index >= 0 && this.amEl === el && this.isCurrentLyricsTrack(track)) await el.applySourceAtIndex(index);
+        if (index < 0 || this.amEl !== el || !this.isCurrentLyricsTrack(track) || preference !== this.preferredAmSource(track)) return false;
+        await el.applySourceAtIndex(index);
+        return this.amEl === el && this.isCurrentLyricsTrack(track) && matches(el.lyricsSource);
     }
     async selectAmSource(el, track, source) {
         if (this.amEl !== el || !this.isCurrentLyricsTrack(track)) return false;
@@ -9666,14 +9695,19 @@ function toggleLyrics() {
 // ============================================================================
 (function () {
   const options = {
-    restoreFolder: { key: 'youtify_restore_folder', id: 'autoRestoreFolderBtn' },
-    preloadLyrics: { key: 'youtify_preload_lyrics', id: 'preloadLyricsBtn' }
+    restoreFolder: { key: 'youtify_restore_folder', id: 'autoRestoreFolderBtn' }
   };
   const values = Object.fromEntries(Object.entries(options).map(([name, option]) => {
     try { return [name, localStorage.getItem(option.key) !== 'off']; }
     catch { return [name, true]; }
   }));
+  const sources = new Set(['auto', 'lrc.red', 'binilyrics', 'spicy lyrics', 'unison', 'lyricsplus', 'lrclib', 'genius']);
+  const sourceKey = 'youtify_preferred_lyrics_source';
+  let source = 'auto';
+  try { const saved = localStorage.getItem(sourceKey); if (sources.has(saved)) source = saved; } catch {}
   function sync() {
+    const select = document.getElementById('preferredLyricsSource');
+    if (select) select.value = source;
     for (const [name, option] of Object.entries(options)) {
       document.getElementById(option.id)?.setAttribute('aria-checked', String(values[name]));
     }
@@ -9683,9 +9717,15 @@ function toggleLyrics() {
     values[name] = !values[name];
     try { localStorage.setItem(options[name].key, values[name] ? 'on' : 'off'); } catch {}
     sync();
-    if (name === 'preloadLyrics') lyricsManager?.updateLyricPreloads();
   }
-  window.DevSettingsPreferences = { enabled: name => values[name] !== false, toggle, sync };
+  function setPreferredSource(value) {
+    if (!sources.has(value)) return;
+    source = value;
+    try { localStorage.setItem(sourceKey, source); } catch {}
+    sync();
+    // Apply on the next track load (or explicit lyric refresh) to avoid interrupting playback.
+  }
+  window.DevSettingsPreferences = { enabled: name => values[name] !== false, toggle, sync, preferredSource: () => source === 'auto' ? '' : source, setPreferredSource };
   sync();
 })();
 
