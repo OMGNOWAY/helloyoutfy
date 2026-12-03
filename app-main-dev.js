@@ -1,6 +1,27 @@
 /* ===================== changelog.js ===================== */
-var version = "2";
+var version = "2.1";
 const CHANGELOG_DATA = {
+  "Release 2.1": [
+    "You can change your layout now, its in settings",
+    `You can add multiple things to your layout now (<(so you can have the eq, lyrics, up next and stuff wherever you want)>)`,
+    `You can save your layouts as presets too`,
+    `Redid the mini lyrics and the lyrics popout (<(they both use am-lyrics now)>)`,
+    `Added a karaoke mode to the lyrics settings (<(so the words do the lil animation thing)>)`,
+    `Fixed the weird white boxes in the karaoke lyrics`,
+    `Made the karaoke lyrics go in the middle if theres enough room, and made the past lyrics stay visible`,
+    `Fixed some of the lag with the big lyrics being in the mini lyrics (<(hopefully its a bit better now)>)`,
+    `Added a Library thing in settings so you can reset the folder you picked and pick a different one (<(it doesnt delete your music)>)`,
+    `You can turn off the thing that loads your folder when you open the app now`,
+    `Got rid of AAB and Sidebar at Bottom in settings (<(they didnt do anything anymore...)>)`,
+    `You can pick what lyrics provider you want to use now (<(including Apple Music)>)`,
+    `Word synced lyrics will still get picked over line synced or normal text lyrics even if you have a preferred provider`,
+    `Added Hybrid Lyrics (<(its in settings)>) so it can use the syllables from one provider and the background vocals from another`,
+    `Also made Hybrid Lyrics replace the matching background vocals in parentheses with the ones that go under the lyrics (<(if it can find them)>)`,
+    `Fixed the search bar looking weird on the sides`,
+    `Got rid of the giant Chat thing at the top of the chat and made it so your DMs stay on the left (<(on the new desktop chat)>)`,
+    `Made the WebGL background use the part of the album cover you can actually see (<(cause some songs have weird borders on their covers)>)`,
+    `Uhm thats it for now i think...`
+  ],
   "Release 2": [
     `Redesigned THE WHOLE APP 👀`,
     `The app should be less laggy now..! (<(you can always turn on performance mode if its laggy)>)`,
