@@ -1005,23 +1005,10 @@ body.big-lyrics-layout.yc-chat-open #sidebar #ycNavButton {
 }
 body.big-lyrics-layout #app > .yc-workspace {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 12px;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
   min-width: 0;
   min-height: 0;
-}
-.yc-workspace-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding-inline: 2px;
-}
-.yc-workspace-title h1 {
-  margin: 0;
-  color: var(--layout-open-ink, var(--layout-ink));
-  font-size: clamp(1.65rem, 3.2vw, 2.85rem);
-  line-height: 1.12;
 }
 #ycWorkspace .yc-close {
   color: var(--layout-open-ink, var(--layout-ink));
@@ -1202,7 +1189,7 @@ body.big-lyrics-layout.performance-mode #ycWorkspace #ycPanel { backdrop-filter:
   body.big-lyrics-layout.yc-chat-open:not(.yc-classic-chat) #lyricsPanel { display: none !important; }
   body.big-lyrics-layout #app > .yc-workspace {
     height: max(210px, var(--yc-workspace-height, calc(100dvh - 275px - env(safe-area-inset-bottom))));
-    gap: 7px;
+    gap: 0;
   }
   body.big-lyrics-layout #ycWorkspace #ycPanel { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); border-radius: 18px; }
   #ycWorkspace #ycPanel .yc-rail {
@@ -2062,6 +2049,41 @@ body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-track[data-dev
 #devLayoutCanvas .dev-piece[hidden], #devLayoutRecovery[hidden] { display: none !important; }
 #devLayoutRecovery { position: fixed; right: 12px; bottom: 12px; z-index: 500; }
 body.full-lyrics-open #devLayoutRecovery { display: none !important; }
+/* Keep library search inside the scroll pane, including free-layout bounds. */
+body.big-lyrics-layout #app #mainContent > #searchContainer {
+  top: 0;
+  margin-inline: 0 !important;
+  margin-top: 0 !important;
+  padding: 4px 8px 6px !important;
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+}
+body.big-lyrics-layout #app #mainContent > #searchContainer .search-container {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+body.big-lyrics-layout #app #mainContent > #searchContainer #searchInput {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding-inline: 48px 16px;
+  border-radius: 999px !important;
+}
+body.big-lyrics-layout #app #mainContent > #searchContainer .search-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+body.big-lyrics-layout #app #mainContent > #searchContainer #searchInput:focus-visible {
+  outline-offset: -3px !important;
+}
+body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
+
 /* Shared Big Lyrics settings are top-level dialogs so they work even while
    the fullscreen player is closed and inert. */
 #fullLyricsSettingsDialog [hidden], #fullLyricsSourcePicker [hidden],
@@ -2478,11 +2500,7 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
   </div>
 </div>
   </main>
-<section class="main yc-workspace" id="ycWorkspace" aria-labelledby="ycWorkspaceTitle" hidden>
-  <header class="yc-workspace-title">
-    <h1 id="ycWorkspaceTitle" tabindex="-1">Chat</h1>
-    <button type="button" class="yc-close" onclick="YoutifyChat.close(true)" aria-label="Close chat" title="Close chat">×</button>
-  </header>
+<section class="main yc-workspace" id="ycWorkspace" aria-label="Chat" tabindex="-1" hidden>
   <div class="yc-panel" id="ycPanel" inert>
     <div class="yc-rail" id="ycRail">
       <div class="yc-head">
