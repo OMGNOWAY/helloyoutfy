@@ -4591,8 +4591,17 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
               </button>
             </div>
             <div class="setting-toggle-row">
-              <span class="setting-toggle-label"><span id="preloadLyricsLabel">Preload nearby lyrics</span><small>Load lyrics for the next and previous track in advance. Turn off to reduce background requests.</small></span>
-              <button class="toggle-slider" id="preloadLyricsBtn" type="button" role="switch" aria-labelledby="preloadLyricsLabel" aria-checked="true" onclick="window.DevSettingsPreferences?.toggle('preloadLyrics')"><span class="slider-thumb"></span></button>
+              <label class="setting-toggle-label" for="preferredLyricsSource"><span>Preferred lyrics source</span><small>Used when loading lyrics. Falls back to another provider if unavailable; song-specific choices take priority.</small></label>
+              <select id="preferredLyricsSource" class="form-input" style="width:auto;max-width:100%;color-scheme:dark" onchange="window.DevSettingsPreferences?.setPreferredSource(this.value)">
+                <option value="auto">Automatic</option>
+                <option value="lrc.red">lrc.red</option>
+                <option value="binilyrics">BiniLyrics</option>
+                <option value="spicy lyrics">Spicy Lyrics</option>
+                <option value="unison">Unison</option>
+                <option value="lyricsplus">LyricsPlus</option>
+                <option value="lrclib">LRCLIB</option>
+                <option value="genius">Genius</option>
+              </select>
             </div>
           </div>
         </section>
