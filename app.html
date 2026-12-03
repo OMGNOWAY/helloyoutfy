@@ -975,7 +975,7 @@ body.big-lyrics-layout #settingsModal .settings-dialog {
   }
   #settingsModal .settings-tabs {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 3px;
     padding: 6px;
     border-inline-end: 0;
@@ -1005,23 +1005,10 @@ body.big-lyrics-layout.yc-chat-open #sidebar #ycNavButton {
 }
 body.big-lyrics-layout #app > .yc-workspace {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 12px;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
   min-width: 0;
   min-height: 0;
-}
-.yc-workspace-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding-inline: 2px;
-}
-.yc-workspace-title h1 {
-  margin: 0;
-  color: var(--layout-open-ink, var(--layout-ink));
-  font-size: clamp(1.65rem, 3.2vw, 2.85rem);
-  line-height: 1.12;
 }
 #ycWorkspace .yc-close {
   color: var(--layout-open-ink, var(--layout-ink));
@@ -1080,7 +1067,7 @@ body.big-lyrics-layout.performance-mode #ycWorkspace #ycPanel { backdrop-filter:
 #ycWorkspace #ycPanel .yc-tabs {
   grid-area: 2 / 1 / 3 / -1;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   flex: none;
   border-radius: 14px;
   background: var(--layout-inset-surface);
@@ -1105,6 +1092,13 @@ body.big-lyrics-layout.performance-mode #ycWorkspace #ycPanel { backdrop-filter:
   min-width: 13px;
   max-width: 24px;
   font-size: 9px;
+}
+/* Desktop chat keeps the conversation list in the rail across all views. */
+@media (min-width: 861px) {
+  #ycWorkspace #ycPanel .yc-tab[data-tab="dms"] { display: none !important; }
+  #ycWorkspace #ycPanel .yc-rail #ycViewDms { flex: 1 1 0; min-height: 0; overflow: hidden; }
+  #ycWorkspace #ycPanel .yc-rail #ycDmList { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+  #ycWorkspace #ycPanel .yc-rail .yc-dm-search { flex: none; }
 }
 #ycWorkspace #ycPanel .yc-rail #ycDmList { padding: 2px 0; gap: 5px; }
 #ycWorkspace #ycPanel #ycDmList button.yc-row {
@@ -1202,7 +1196,7 @@ body.big-lyrics-layout.performance-mode #ycWorkspace #ycPanel { backdrop-filter:
   body.big-lyrics-layout.yc-chat-open:not(.yc-classic-chat) #lyricsPanel { display: none !important; }
   body.big-lyrics-layout #app > .yc-workspace {
     height: max(210px, var(--yc-workspace-height, calc(100dvh - 275px - env(safe-area-inset-bottom))));
-    gap: 7px;
+    gap: 0;
   }
   body.big-lyrics-layout #ycWorkspace #ycPanel { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); border-radius: 18px; }
   #ycWorkspace #ycPanel .yc-rail {
@@ -2062,6 +2056,41 @@ body:has(#devLayoutCanvas) #app[data-free-layout] #player .player-track[data-dev
 #devLayoutCanvas .dev-piece[hidden], #devLayoutRecovery[hidden] { display: none !important; }
 #devLayoutRecovery { position: fixed; right: 12px; bottom: 12px; z-index: 500; }
 body.full-lyrics-open #devLayoutRecovery { display: none !important; }
+/* Keep library search inside the scroll pane, including free-layout bounds. */
+body.big-lyrics-layout #app #mainContent > #searchContainer {
+  top: 0;
+  margin-inline: 0 !important;
+  margin-top: 0 !important;
+  padding: 4px 8px 6px !important;
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+}
+body.big-lyrics-layout #app #mainContent > #searchContainer .search-container {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+body.big-lyrics-layout #app #mainContent > #searchContainer #searchInput {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding-inline: 48px 16px;
+  border-radius: 999px !important;
+}
+body.big-lyrics-layout #app #mainContent > #searchContainer .search-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+body.big-lyrics-layout #app #mainContent > #searchContainer #searchInput:focus-visible {
+  outline-offset: -3px !important;
+}
+body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
+
 /* Shared Big Lyrics settings are top-level dialogs so they work even while
    the fullscreen player is closed and inert. */
 #fullLyricsSettingsDialog [hidden], #fullLyricsSourcePicker [hidden],
@@ -2478,11 +2507,7 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
   </div>
 </div>
   </main>
-<section class="main yc-workspace" id="ycWorkspace" aria-labelledby="ycWorkspaceTitle" hidden>
-  <header class="yc-workspace-title">
-    <h1 id="ycWorkspaceTitle" tabindex="-1">Chat</h1>
-    <button type="button" class="yc-close" onclick="YoutifyChat.close(true)" aria-label="Close chat" title="Close chat">×</button>
-  </header>
+<section class="main yc-workspace" id="ycWorkspace" aria-label="Chat" tabindex="-1" hidden>
   <div class="yc-panel" id="ycPanel" inert>
     <div class="yc-rail" id="ycRail">
       <div class="yc-head">
@@ -2627,7 +2652,7 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
         </div>
 
         <!-- dm list -->
-        <div class="yc-view" id="ycViewDms" style="display:none">
+        <div class="yc-view" id="ycViewDms" role="region" aria-label="Direct messages" style="display:none">
           <label class="yc-dm-search">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
             <input type="search" id="ycDmSearch" placeholder="Find a DM" aria-label="Find a DM" autocomplete="off">
@@ -4526,6 +4551,10 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/><path d="M8 5v4m8 1v4m-5 1v4" stroke-width="2.6"/></svg>
           Player
         </button>
+        <button type="button" class="settings-tab" role="tab" id="settings-tab-library" aria-controls="settings-library" aria-selected="false" tabindex="-1">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+          Library
+        </button>
         <button type="button" class="settings-tab" role="tab" id="settings-tab-chat" aria-controls="settings-chat" aria-selected="false" tabindex="-1">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a8 8 0 0 1-8 8 8.2 8.2 0 0 1-3.5-.8L4 20l1.3-4a8 8 0 1 1 14.7-4.5Z"/></svg>
           Chat
@@ -4574,20 +4603,7 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
           </div>
           <div class="dialog-card settings-card settings-section">
             <h4 class="dialog-card-title">Display</h4>
-            <div id="settingsAppearanceToggles">
-            <div class="setting-toggle-row">
-              <span class="setting-toggle-label"><span id="aabLabel">Album Art Background</span></span>
-              <button class="toggle-slider" id="aab" type="button" role="switch" aria-labelledby="aabLabel" aria-checked="false" onclick="noAlbumArtBackground()">
-                <span class="slider-thumb"></span>
-              </button>
-            </div>
-            <div class="setting-toggle-row">
-              <span class="setting-toggle-label"><span id="sidebarPosBtnLabel">Sidebar at Bottom</span></span>
-              <button class="toggle-slider" id="sidebarPosBtn" type="button" role="switch" aria-labelledby="sidebarPosBtnLabel" aria-checked="false" onclick="toggleSidebarPosition()">
-                <span class="slider-thumb"></span>
-              </button>
-            </div>
-            </div>
+            <div id="settingsAppearanceToggles"></div>
           </div>
         </section>
         <section class="settings-page dialog-stack" id="settings-player" role="tabpanel" aria-labelledby="settings-tab-player" hidden>
@@ -4598,6 +4614,39 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
               <button class="toggle-slider" id="performanceModeBtn" type="button" role="switch" aria-labelledby="performanceModeBtnLabel" aria-checked="false" onclick="togglePerformanceMode()">
                 <span class="slider-thumb"></span>
               </button>
+            </div>
+            <div class="setting-toggle-row">
+              <label class="setting-toggle-label" for="preferredLyricsSource"><span>Preferred lyrics source</span><small>Word-synced lyrics come first, then line-synced, then plain text. Your preferred source wins ties; manual song choices override this.</small></label>
+              <select id="preferredLyricsSource" class="form-input" style="width:auto;max-width:100%;color-scheme:dark" onchange="window.DevSettingsPreferences?.setPreferredSource(this.value)">
+                <option value="auto">Automatic</option>
+                <option value="lrc.red">lrc.red</option>
+                <option value="apple music">Apple Music</option>
+                <option value="binilyrics">BiniLyrics</option>
+                <option value="spicy lyrics">Spicy Lyrics</option>
+                <option value="unison">Unison</option>
+                <option value="lyricsplus">LyricsPlus</option>
+                <option value="lrclib">LRCLIB</option>
+                <option value="genius">Genius</option>
+              </select>
+            </div>
+            <div class="setting-toggle-row">
+              <span class="setting-toggle-label"><span id="hybridLyricsLabel">Hybrid Lyrics</span><small>Combine word-synced main lyrics with matching timed backing vocals from Spicy Lyrics or another provider. Apply on the next song or lyrics refresh.</small></span>
+              <button class="toggle-slider" id="hybridLyricsBtn" type="button" role="switch" aria-labelledby="hybridLyricsLabel" aria-checked="false" onclick="window.DevSettingsPreferences?.toggle('hybridLyrics')"><span class="slider-thumb"></span></button>
+            </div>
+          </div>
+        </section>
+        <section class="settings-page dialog-stack" id="settings-library" role="tabpanel" aria-labelledby="settings-tab-library" hidden>
+          <h3>Library</h3>
+          <div class="dialog-card settings-card settings-section">
+            <h4 class="dialog-card-title">Music folder</h4>
+            <p class="dialog-card-description" id="savedFolderStatus" role="status">Checking saved folder…</p>
+            <p class="dialog-card-description">Reset the remembered folder so you can choose another one using Import Folder. Music files and currently loaded tracks are not deleted.</p>
+            <div class="dialog-actions">
+              <button class="btn secondary" type="button" id="resetSavedFolderBtn" onclick="window.resetSavedMusicFolder?.()" disabled>Reset saved folder</button>
+            </div>
+            <div class="setting-toggle-row">
+              <span class="setting-toggle-label"><span id="autoRestoreFolderLabel">Load folder on startup</span><small>Automatically load your saved music folder when access is granted.</small></span>
+              <button class="toggle-slider" id="autoRestoreFolderBtn" type="button" role="switch" aria-labelledby="autoRestoreFolderLabel" aria-checked="true" onclick="window.DevSettingsPreferences?.toggle('restoreFolder')"><span class="slider-thumb"></span></button>
             </div>
           </div>
         </section>
