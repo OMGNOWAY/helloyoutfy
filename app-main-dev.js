@@ -15949,7 +15949,7 @@ function renderVisibleChat() {
   else if (state.view === "announce" && lastNewsMsgs) renderMessages($("ycNewsScroll"), lastNewsMsgs, "No announcements yet.");
   else if (state.view === "thread" && lastThreadMsgs) renderMessages($("ycThreadScroll"), lastThreadMsgs, "No messages yet — say hi.");
   else if (state.view === "people") renderPeople();
-  else if (state.view === "dms") renderThreads();
+  if (threadsAreVisible()) renderThreads();
 }
 
 function personRow(p) {
@@ -16039,8 +16039,12 @@ const wideChat = window.matchMedia("(min-width: 861px)");
 const CHAT_LAYOUT_KEY = "youtify_chat_layout";
 let classicChat = false;
 
+function persistentDmRail() {
+  return !classicChat && wideChat.matches;
+}
+
 function threadsAreVisible() {
-  return canSee("dms") || (!classicChat && wideChat.matches && canSee("thread"));
+  return canSee("dms") || (persistentDmRail() && panelIsOpen() && !document.hidden && state.view !== "gate");
 }
 
 function renderThreads() {
@@ -16274,7 +16278,7 @@ function groupGone(gid) {
     if (groupUi.deleting !== gid) say("That group chat was deleted.");
   }
   recountUnread();
-  if (state.view === "dms") renderThreads();
+  if (threadsAreVisible()) renderThreads();
 }
 
 /* newest-message preview shown in everyone's list */
@@ -16552,13 +16556,15 @@ function markLoaded() {
 function placeDmList() {
   const dms = $("ycViewDms");
   if (!dms) return;
-  const useRail = !classicChat && state.view === "thread";
+  const useRail = persistentDmRail();
   const parent = $(useRail ? "ycRail" : "ycBody");
   if (parent && dms.parentElement !== parent) parent.append(dms);
-  dms.style.display = useRail || state.view === "dms" ? "flex" : "none";
+  dms.style.display = useRail ? (state.view === "gate" ? "none" : "flex") : (state.view === "dms" ? "flex" : "none");
 }
 
 function showView(v) {
+  // Desktop already has a permanent DM list; legacy back actions return to Room.
+  if (v === "dms" && persistentDmRail()) v = "room";
   // Retract typing before anything clears the scope we'd be retracting from.
   if (v !== state.view) stopTyping();
 
@@ -18657,8 +18663,8 @@ function applyChatLayout() {
   closeEmoji();
   closeShare();
   closeMentionPop();
-  placeDmList();
-  renderThreads();
+  if (persistentDmRail() && state.view === "dms") showView("room");
+  else { placeDmList(); renderThreads(); }
   sizeMobileChat();
 }
 
@@ -18673,7 +18679,6 @@ function sizeMobileChat() {
 function refreshVisible() {
   sizeMobileChat();
   markVisibleRead();
-  if (state.view === "thread") renderThreads();
 }
 
 function open() {
@@ -19159,7 +19164,11 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
   $("ycDmSearch")?.addEventListener("input", filterThreads);
-  wideChat.addEventListener("change", renderThreads);
+  wideChat.addEventListener("change", () => {
+    if (persistentDmRail() && state.view === "dms") showView("room");
+    else { placeDmList(); renderThreads(); }
+    sizeMobileChat();
+  });
   window.addEventListener("resize", sizeMobileChat);
   if (typeof ResizeObserver !== "undefined") {
     const player = $("player");
