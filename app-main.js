@@ -8,7 +8,7 @@ const CHANGELOG_DATA = {
     `Fixed some of the lag with the big lyrics being in the mini lyrics (<(hopefully its a bit better now)>)`,
     `Added a Library thing in settings so you can reset the folder you picked and pick a different one (<(you guys are welcome.)>)`,
     `Got rid of AAB and Sidebar at Bottom in settings (<(they didnt do anything...)>)`,
-    `You can pick what lyrics provider you want to use now`,
+    `You can pick what lyrics provider you want to use now (<(i suggest "Spicey Lyrics")>)`,
     `Added Hybrid Lyrics (<(its in settings)>) so it can use the syllables from one provider and the background vocals from another`,
     `Made the background use the part of the album cover you can actually see (<(cause youtube likes to add weird borders on their covers)>)`,
     `Theres going to be more.`
