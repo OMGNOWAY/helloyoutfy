@@ -484,7 +484,7 @@ class DevConsoleClass {
     window.$_ = undefined;
     window.DevConsole = this;
 
-    console.log('%cDevConsole initialized', 'color:#3fb950;font-weight:bold;');
+    console.log('Developer console ready');
     return this;
   }
 
@@ -554,7 +554,7 @@ class DevConsoleClass {
     let isDragging = false, startX, startY, startLeft, startTop;
 
     header.addEventListener('mousedown', (e) => {
-      if (e.target.closest('button')) return;
+      if (e.button !== 0 || e.target.closest('button') || container.classList.contains('maximized') || matchMedia('(max-width: 620px)').matches) return;
       isDragging = true;
       startX = e.clientX; startY = e.clientY;
       const rect = container.getBoundingClientRect();
@@ -625,16 +625,16 @@ class DevConsoleClass {
     this.printCommand(code);
 
     try {
-      this.setStatus('Running...', '#f0883e');
+      this.setStatus('Running...', 'var(--tool-accent)');
       const startTime = performance.now();
       const result = (0, eval)(code);
       const duration = (performance.now() - startTime).toFixed(2);
       window.$_ = result;
       this.printResult(result, duration);
-      this.setStatus('Ready', '#3fb950');
+      this.setStatus('Ready', 'var(--tool-accent)');
     } catch (err) {
       this.printError(err);
-      this.setStatus('Error', '#f85149');
+      this.setStatus('Error', 'var(--tool-error)');
     }
 
     input.value = '';
@@ -647,7 +647,7 @@ class DevConsoleClass {
 
   printResult(result, duration) {
     const formatted = this.formatValue(result, true, 0, new WeakSet());
-    const timeStr = `<span style="color:#8b949e;font-size:11px;margin-left:8px;">(${duration}ms)</span>`;
+    const timeStr = `<span style="color:var(--tool-muted);font-size:11px;margin-left:8px;">(${duration}ms)</span>`;
     const entry = document.createElement('div');
     entry.className = 'console-entry entry-result';
     entry.innerHTML = `<div class="entry-content"><span class="entry-icon">◀</span><div class="entry-body">${formatted + timeStr}</div></div>`;
@@ -702,18 +702,18 @@ class DevConsoleClass {
     if (type === 'function') {
       const name = val.name || 'anonymous';
       const preview = val.toString().substring(0, 50).replace(/\n/g, ' ');
-      return `<span class="syntax-function">ƒ ${name}()</span> <span style="color:#8b949e;font-size:11px;">{${this.escapeHtml(preview)}${preview.length > 50 ? '...' : ''}}</span>`;
+      return `<span class="syntax-function">ƒ ${name}()</span> <span style="color:var(--tool-muted);font-size:11px;">{${this.escapeHtml(preview)}${preview.length > 50 ? '...' : ''}}</span>`;
     }
-    if (val instanceof Date)    return `<span class="syntax-date">Date</span> <span style="color:#c9d1d9;">"${val.toISOString()}"</span>`;
+    if (val instanceof Date)    return `<span class="syntax-date">Date</span> <span style="color:var(--tool-ink);">"${val.toISOString()}"</span>`;
     if (val instanceof RegExp)  return `<span class="syntax-regexp">${val.toString()}</span>`;
     if (val instanceof Error)   return `<span class="syntax-error">${val.name}: ${val.message}</span>`;
     if (val instanceof Promise) return `<span class="syntax-promise">Promise</span> {<pending>}`;
 
     if (Array.isArray(val)) {
-      if (val.length === 0) return '<span style="color:#ffa657;">[]</span>';
+      if (val.length === 0) return '<span style="color:var(--tool-accent);">[]</span>';
       if (!allowExpand || depth > 2) {
         const preview = Array.from({ length: Math.min(3, val.length) }, (_, i) => this.formatValue(val[i], false, depth + 1, seen));
-        return `<span style="color:#ffa657;">Array(${val.length})</span> <span style="color:#8b949e;">[${preview.join(', ')}${val.length > 3 ? ', ...' : ''}]</span>`;
+        return `<span style="color:var(--tool-accent);">Array(${val.length})</span> <span style="color:var(--tool-muted);">[${preview.join(', ')}${val.length > 3 ? ', ...' : ''}]</span>`;
       }
       const id = 'arr-' + (++this.objectIdCounter);
       let html = `<div style="display:inline-block;vertical-align:top;"><span class="object-preview tree-expanded" onclick="DevConsole.toggleExpand('${id}',this)" data-target="${id}">Array(${val.length})</span><div id="${id}" class="object-tree">`;
@@ -725,24 +725,24 @@ class DevConsoleClass {
 
     if (type === 'object') {
       const keys = Object.keys(val);
-      if (keys.length === 0) return '<span style="color:#ffa657;">{}</span>';
+      if (keys.length === 0) return '<span style="color:var(--tool-accent);">{}</span>';
       if (!allowExpand || depth > 2) {
         const preview = [];
         for (let i = 0; i < Math.min(3, keys.length); i++) {
           try { preview.push(`${keys[i]}: ${this.formatValue(val[keys[i]], false, depth + 1, seen)}`); }
           catch { preview.push(`${keys[i]}: [Error]`); }
         }
-        return `<span style="color:#ffa657;">Object</span> <span style="color:#8b949e;">{${preview.join(', ')}${keys.length > 3 ? ', ...' : ''}}</span>`;
+        return `<span style="color:var(--tool-accent);">Object</span> <span style="color:var(--tool-muted);">{${preview.join(', ')}${keys.length > 3 ? ', ...' : ''}}</span>`;
       }
       const id = 'obj-' + (++this.objectIdCounter);
       let html = `<div style="display:inline-block;vertical-align:top;"><span class="object-preview tree-expanded" onclick="DevConsole.toggleExpand('${id}',this)" data-target="${id}">Object</span><div id="${id}" class="object-tree">`;
       for (const key of keys) {
         try { html += `<div class="tree-item"><span class="tree-key">${key}:</span> ${this.formatValue(val[key], true, depth + 1, seen)}</div>`; }
-        catch { html += `<div class="tree-item"><span class="tree-key">${key}:</span> <span style="color:#f85149;">[Error accessing]</span></div>`; }
+        catch { html += `<div class="tree-item"><span class="tree-key">${key}:</span> <span style="color:var(--tool-error);">[Error accessing]</span></div>`; }
       }
       const proto = Object.getPrototypeOf(val);
       if (proto && proto !== Object.prototype) {
-        html += `<div class="tree-item" style="color:#8b949e;font-style:italic;">[[Prototype]]: ${proto.constructor?.name || 'Object'}</div>`;
+        html += `<div class="tree-item" style="color:var(--tool-muted);font-style:italic;">[[Prototype]]: ${proto.constructor?.name || 'Object'}</div>`;
       }
       return html + '</div></div>';
     }
@@ -769,22 +769,22 @@ class DevConsoleClass {
     else Object.keys(data).forEach(k => allKeys.add(k));
     const keys = columns || Array.from(allKeys).slice(0, 10);
 
-    let html = '<div style="margin:8px 0;overflow-x:auto;"><table style="border-collapse:collapse;font-size:12px;border:1px solid #30363d;"><thead><tr style="background:#161b22;">';
-    if (!isArray) html += '<th style="padding:6px 12px;border:1px solid #30363d;color:#8b949e;">(key)</th>';
-    keys.forEach(key => { html += `<th style="padding:6px 12px;border:1px solid #30363d;color:#8b949e;">${this.escapeHtml(String(key))}</th>`; });
+    let html = '<div style="margin:8px 0;overflow-x:auto;"><table style="border-collapse:collapse;font-size:12px;border:1px solid var(--tool-edge);"><thead><tr style="background:var(--tool-inset);">';
+    if (!isArray) html += '<th style="padding:6px 12px;border:1px solid var(--tool-edge);color:var(--tool-muted);">(key)</th>';
+    keys.forEach(key => { html += `<th style="padding:6px 12px;border:1px solid var(--tool-edge);color:var(--tool-muted);">${this.escapeHtml(String(key))}</th>`; });
     html += '</tr></thead><tbody>';
 
     entries.forEach(([key, row], idx) => {
       const actualRow = isArray ? row : key;
-      html += `<tr style="background:${idx % 2 === 0 ? '#0d1117' : '#161b22'};">`;
-      if (!isArray) html += `<td style="padding:6px 12px;border:1px solid #30363d;color:#8b949e;font-style:italic;">${this.escapeHtml(String(key))}</td>`;
+      html += `<tr style="background:${idx % 2 === 0 ? 'var(--tool-surface)' : 'var(--tool-inset)'};">`;
+      if (!isArray) html += `<td style="padding:6px 12px;border:1px solid var(--tool-edge);color:var(--tool-muted);font-style:italic;">${this.escapeHtml(String(key))}</td>`;
       keys.forEach(k => {
         const v = isArray ? row?.[k] : actualRow?.[k];
-        let display = v === undefined ? '<span style="color:#8b949e;">-</span>'
+        let display = v === undefined ? '<span style="color:var(--tool-muted);">-</span>'
           : v === null ? '<span class="syntax-null">null</span>'
-          : typeof v === 'object' ? `<span style="color:#ffa657;">{${Object.keys(v).length}}</span>`
+          : typeof v === 'object' ? `<span style="color:var(--tool-accent);">{${Object.keys(v).length}}</span>`
           : this.escapeHtml(String(v).substring(0, 50));
-        html += `<td style="padding:6px 12px;border:1px solid #30363d;">${display}</td>`;
+        html += `<td style="padding:6px 12px;border:1px solid var(--tool-edge);">${display}</td>`;
       });
       html += '</tr>';
     });
@@ -880,11 +880,11 @@ class DevConsoleClass {
 
   maximize() {
     const c = this.elements.container;
-    if (c.style.width === '100vw') {
-      Object.assign(c.style, { width: '900px', height: '600px', top: '20px', left: '20px' });
-    } else {
-      Object.assign(c.style, { width: '100vw', height: '100vh', top: '0', left: '0' });
-    }
+    const expanded = c.classList.toggle('maximized');
+    const button = c.querySelector('[data-console-maximize]');
+    button.setAttribute('aria-pressed', String(expanded));
+    button.title = expanded ? 'Restore window' : 'Maximize window';
+    button.setAttribute('aria-label', button.title);
   }
 
   clear() {
@@ -18109,67 +18109,8 @@ function initAdmin() {
     await remove(ref(db, `${ROOT}/news`)); logLine("Cleared the announcements");
   });
 
-  /* ---------- styles ---------- */
-  if (!$a("ycAdmStyle")) {
-    const st = document.createElement("style");
-    st.id = "ycAdmStyle";
-    st.textContent = `
-#ycAdmBtn{position:fixed;left:14px;bottom:14px;z-index:99990;padding:9px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.18);
-  background:rgba(20,20,24,.92);color:#fff;font:600 13px system-ui,sans-serif;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.4)}
-#ycAdmBtn:hover{border-color:var(--accent,#1db954)}
-#ycAdmBtn .n{display:none;margin-left:6px;background:#ef4444;border-radius:9px;padding:1px 6px;font-size:11px}
-#ycAdmBtn.alert .n{display:inline}
-#ycAdmOverlay.app-dialog-overlay{z-index:99991}
-#ycAdm.app-dialog{--dialog-width:760px;font:14px system-ui,sans-serif}
-#ycAdm *{box-sizing:border-box}
-#ycAdm .top .sp{flex:1}
-#ycAdm .admin-card-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:9px}
-#ycAdm .admin-card-header .dialog-card-title{margin:0}
-#ycAdm button:not(.app-dialog-close){font:600 12.5px system-ui,sans-serif;padding:7px 11px;border-radius:12px;border:1px solid var(--layout-edge);background:var(--layout-inset-surface);color:var(--layout-ink);cursor:pointer}
-#ycAdm .app-dialog-close{font-size:20px}
-#ycAdm button:hover{background:var(--layout-active)}
-#ycAdm button.pri{background:var(--layout-control,#f3f6ff);border-color:transparent;color:var(--layout-control-ink,#172130)}
-#ycAdm button.dng:hover{color:#f87171;border-color:#f87171}
-#ycAdm button:disabled{opacity:.5;cursor:default}
-#ycAdm input[type=text],#ycAdm textarea,#ycAdm select{width:100%;background:var(--layout-inset-surface);color:var(--layout-ink);border:1px solid var(--layout-edge);border-radius:12px;padding:8px 10px;font:14px system-ui,sans-serif}
-#ycAdm textarea{min-height:70px;resize:vertical}
-#ycAdm label{display:block;font-size:12px;opacity:.65;margin:10px 0 4px}
-#ycAdm .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
-#ycAdm .card{background:var(--layout-inset-surface);border:1px solid var(--layout-stroke);border-radius:12px;padding:12px}
-#ycAdm .empty{opacity:.5;padding:12px;text-align:center;font-size:13px}
-#ycAdm .person{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--layout-stroke);border-radius:12px;margin-bottom:8px}
-#ycAdm .person.stale{border-color:rgba(251,191,36,.4)}
-#ycAdm .person.restricted{border-color:rgba(239,68,68,.45)}
-#ycAdm .person .mid{flex:1;min-width:0}
-#ycAdm .person .nm{font-weight:700}
-#ycAdm .person .id{opacity:.45;font:11px ui-monospace,monospace;margin-left:6px}
-#ycAdm .person .tr{font-size:12.5px;opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#ycAdm .person .meta{font-size:11.5px;opacity:.55;margin-top:2px}
-#ycAdm .person .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-#ycAdm .tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:6px;font-size:10.5px;background:rgba(255,255,255,.1)}
-#ycAdm .tag.stale,#ycAdm .tag.unknown{background:rgba(251,191,36,.2);color:#fbbf24}
-#ycAdm .tag.ok{background:rgba(34,197,94,.18);color:#4ade80}
-#ycAdm .tag.m{background:rgba(239,68,68,.2);color:#f87171}
-#ycAdm .feed{max-height:230px;overflow-y:auto}
-#ycAdm .msg{display:flex;gap:8px;padding:8px 6px;border-bottom:1px solid var(--layout-stroke)}
-#ycAdm .msg:last-child{border:none}
-#ycAdm .msg .c{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
-#ycAdm .msg .c .hd{font-size:11.5px;opacity:.55;margin-bottom:2px}
-#ycAdm .msg .c img{display:block;max-width:140px;max-height:100px;border-radius:8px;margin-top:4px}
-#ycAdm .banner{border:1px solid var(--accent,#1db954);border-radius:10px;padding:10px;margin-top:10px;font-size:13px}
-#ycAdm .ycAdmLogRow{font-size:12.5px;padding:3px 2px;display:flex;gap:8px}
-#ycAdm .ycAdmLogRow .t{opacity:.45;flex-shrink:0}
-#ycAdm .updbar{display:flex;align-items:center;gap:10px;padding:10px;margin-bottom:10px;border-radius:10px;border:1px solid rgba(251,191,36,.35);background:rgba(251,191,36,.07);font-size:13px}
-#ycAdm .updbar .txt{flex:1}
-#ycAdm .ver{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:13px}
-#ycAdm .ver input[type=text]{width:90px}
-#ycAdm .ver label{display:flex;gap:6px;align-items:center;margin:0;opacity:.8}
-`;
-    document.head.appendChild(st);
-  }
-
   /* ---------- skeleton ---------- */
-  const btn = h("button", { id: "ycAdmBtn", type: "button", onclick: () => toggle(true) }, "🛠 Admin", h("span", { class: "n", id: "ycAdmN" }));
+  const btn = h("button", { id: "ycAdmBtn", type: "button", onclick: () => toggle(true) }, "Admin", h("span", { class: "n", id: "ycAdmN" }));
   const overlay = h("div", { id: "ycAdmOverlay", class: "app-dialog-overlay", onclick: (e) => { if (e.target === overlay) toggle(false); } });
   const panel = h("div", { id: "ycAdm", class: "app-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "ycAdmTitle" });
   overlay.appendChild(panel);
@@ -18209,70 +18150,92 @@ function initAdmin() {
       logLine(auto.checked ? "Auto-notify on" : "Auto-notify off");
       autoNotifyPass();
     });
-    const themeIn = h("input", { type: "text", id: "ycAdmTheme", placeholder: "theme name" });
-    const renameIn = h("input", { type: "text", id: "ycAdmRename", placeholder: "new chat name (pick a person)" });
+    const themeIn = h("input", { type: "text", id: "ycAdmTheme", "aria-label": "Theme name", placeholder: "theme name" });
+    const renameIn = h("input", { type: "text", id: "ycAdmRename", "aria-label": "New chat name", placeholder: "new chat name (pick a person)" });
+
+    const navigation = h("nav", { class: "admin-nav", "aria-label": "Admin sections" });
+    function page(key, label, ...cards) {
+      const id = "ycAdmPage-" + key;
+      const section = h("section", { id, class: "admin-page app-dialog-body dialog-stack", "aria-label": label }, ...cards);
+      section.hidden = key !== "people";
+      navigation.append(h("button", {
+        type: "button", "aria-controls": id, "aria-pressed": String(!section.hidden),
+        onclick: () => {
+          for (const button of navigation.children) {
+            const targetId = button.getAttribute("aria-controls");
+            const active = targetId === id;
+            $a(targetId).hidden = !active;
+            button.setAttribute("aria-pressed", String(active));
+          }
+        }
+      }, label));
+      return section;
+    }
 
     panel.append(
-      h("header", { class: "top app-dialog-header" }, h("h2", { id: "ycAdmTitle", class: "app-dialog-title", text: "Youtify Control" }), h("span", { id: "ycAdmPulse", style: "opacity:.6;font-size:12px" }), h("span", { class: "sp" }),
+      h("header", { class: "top app-dialog-header" }, h("h2", { id: "ycAdmTitle", class: "app-dialog-title", text: "Admin panel" }), h("span", { id: "ycAdmPulse" }), h("span", { class: "sp" }),
         h("button", { class: "app-dialog-close", type: "button", "aria-label": "Close admin panel", onclick: () => toggle(false) }, "×")),
-      h("div", { class: "app-dialog-body dialog-stack" },
-        h("section", { class: "dialog-card" },
-          h("h3", { class: "dialog-card-title" }, "Who's connected"),
-          h("div", { class: "ver" }, h("span", { text: "Latest version" }), ver, h("label", null, auto, "Auto-notify people on old versions")),
-          h("div", { id: "ycAdmUpd" }),
-          h("div", { id: "ycAdmRoster" })),
+      h("div", { class: "admin-workspace" }, navigation,
+        page("people", "People",
+          h("section", { class: "dialog-card" },
+            h("h3", { class: "dialog-card-title" }, "Who's connected"),
+            h("div", { class: "ver" }, h("label", { for: "ycAdmLatest", text: "Latest version" }), ver, h("label", null, auto, "Auto-notify people on old versions")),
+            h("div", { id: "ycAdmUpd" }),
+            h("div", { id: "ycAdmRoster" })),
 
-        h("section", { class: "dialog-card" },
-          h("div", { class: "admin-card-header" },
-            h("h3", { class: "dialog-card-title" }, "Restrictions"),
-            h("p", { class: "dialog-card-description" }, "Persists across refreshes")),
-          h("div", { id: "ycAdmMods" })),
+          h("section", { class: "dialog-card" },
+            h("div", { class: "admin-card-header" },
+              h("h3", { class: "dialog-card-title" }, "Restrictions"),
+              h("p", { class: "dialog-card-description" }, "Persists across refreshes")),
+            h("div", { id: "ycAdmMods" }))),
 
-        h("section", { class: "dialog-card" },
-          h("h3", { class: "dialog-card-title" }, "Broadcast"),
-          h("label", { for: "ycAdmTarget", text: "Send to" }), sel,
-          h("div", { id: "ycAdmBanner" }),
-          h("label", { for: "ycAdmText", text: "Announcement" }),
-          h("textarea", { id: "ycAdmText", placeholder: "Announce an update or smth :\\" }),
-          h("div", { class: "row" },
-            h("button", { class: "pri", type: "button", onclick: sendBanner }, "Show banner"),
-            h("button", { type: "button", onclick: sendToast }, "Send as toast"),
-            h("button", { type: "button", id: "ycAdmMain", onclick: mainSend }, "Post to announcements"))),
+        page("controls", "Controls",
+          h("section", { class: "dialog-card" },
+            h("h3", { class: "dialog-card-title" }, "Broadcast"),
+            h("label", { for: "ycAdmTarget", text: "Send to" }), sel,
+            h("div", { id: "ycAdmBanner" }),
+            h("label", { for: "ycAdmText", text: "Announcement" }),
+            h("textarea", { id: "ycAdmText", placeholder: "Announce an update or smth :\\" }),
+            h("div", { class: "row" },
+              h("button", { class: "pri", type: "button", onclick: sendBanner }, "Show banner"),
+              h("button", { type: "button", onclick: sendToast }, "Send as toast"),
+              h("button", { type: "button", id: "ycAdmMain", onclick: mainSend }, "Post to announcements"))),
 
-        h("section", { class: "dialog-card" },
-          h("div", { class: "admin-card-header" },
-            h("h3", { class: "dialog-card-title" }, "Remote control"),
-            h("p", { class: "dialog-card-description" }, "Applies to the person selected above")),
-          h("div", { class: "row", style: "margin-top:0" },
-            h("button", { type: "button", onclick: () => remote("play") }, "▶ Play"),
-            h("button", { type: "button", onclick: () => remote("pause") }, "⏸ Pause"),
-            h("button", { type: "button", onclick: () => remote("prev") }, "⏮ Prev"),
-            h("button", { type: "button", onclick: () => remote("next") }, "⏭ Next"),
-            h("button", { type: "button", onclick: () => remote("changelog") }, "Changelog"),
-            h("button", { class: "dng", type: "button", onclick: () => remote("reload") }, "Reload")),
-          h("div", { class: "row" }, themeIn, h("button", { type: "button", style: "flex-shrink:0", onclick: () => { const v = themeIn.value.trim(); if (v) remote("theme", v); } }, "Set theme")),
-          h("div", { class: "row" }, renameIn, h("button", { type: "button", style: "flex-shrink:0", onclick: () => {
-            const v = renameIn.value.trim();
-            if (!v) return;
-            if (target() === "all") { alert("Pick a person in the target dropdown first."); return; }
-            remote("rename", v);
-          } }, "Rename"))),
+          h("section", { class: "dialog-card" },
+            h("div", { class: "admin-card-header" },
+              h("h3", { class: "dialog-card-title" }, "Remote control"),
+              h("p", { class: "dialog-card-description" }, "Uses the recipient selected in Broadcast.")),
+            h("div", { class: "row", style: "margin-top:0" },
+              h("button", { type: "button", onclick: () => remote("play") }, "Play"),
+              h("button", { type: "button", onclick: () => remote("pause") }, "Pause"),
+              h("button", { type: "button", onclick: () => remote("prev") }, "Previous"),
+              h("button", { type: "button", onclick: () => remote("next") }, "Next"),
+              h("button", { type: "button", onclick: () => remote("changelog") }, "Changelog"),
+              h("button", { class: "dng", type: "button", onclick: () => remote("reload") }, "Reload")),
+            h("div", { class: "row" }, themeIn, h("button", { type: "button", style: "flex-shrink:0", onclick: () => { const v = themeIn.value.trim(); if (v) remote("theme", v); } }, "Set theme")),
+            h("div", { class: "row" }, renameIn, h("button", { type: "button", style: "flex-shrink:0", onclick: () => {
+              const v = renameIn.value.trim();
+              if (!v) return;
+              if (target() === "all") { alert("Pick a person in the target dropdown first."); return; }
+              remote("rename", v);
+            } }, "Rename")))),
 
-        h("section", { class: "dialog-card" },
-          h("div", { class: "admin-card-header" },
-            h("h3", { class: "dialog-card-title" }, "Announcements"),
-            h("button", { class: "dng", type: "button", onclick: clearNews }, "Clear all")),
-          h("div", { class: "feed", id: "ycAdmNews" })),
+        page("activity", "Activity",
+          h("section", { class: "dialog-card" },
+            h("div", { class: "admin-card-header" },
+              h("h3", { class: "dialog-card-title" }, "Announcements"),
+              h("button", { class: "dng", type: "button", onclick: clearNews }, "Clear all")),
+            h("div", { class: "feed", id: "ycAdmNews" })),
 
-        h("section", { class: "dialog-card" },
-          h("div", { class: "admin-card-header" },
-            h("h3", { class: "dialog-card-title" }, "Room chat"),
-            h("button", { class: "dng", type: "button", onclick: clearRoom }, "Clear all messages")),
-          h("div", { class: "feed", id: "ycAdmRoom" })),
+          h("section", { class: "dialog-card" },
+            h("div", { class: "admin-card-header" },
+              h("h3", { class: "dialog-card-title" }, "Room chat"),
+              h("button", { class: "dng", type: "button", onclick: clearRoom }, "Clear all messages")),
+            h("div", { class: "feed", id: "ycAdmRoom" })),
 
-        h("section", { class: "dialog-card" },
-          h("h3", { class: "dialog-card-title" }, "Log"),
-          h("div", { class: "feed", id: "ycAdmLog", style: "max-height:180px" }, h("div", { class: "empty", text: "Nothing sent yet." })))
+          h("section", { class: "dialog-card" },
+            h("h3", { class: "dialog-card-title" }, "Log"),
+            h("div", { class: "feed", id: "ycAdmLog", style: "max-height:180px" }, h("div", { class: "empty", text: "Nothing sent yet." }))))
       )
     );
     renderAll();
@@ -18422,10 +18385,8 @@ function initAdmin() {
   /* teardown (called on logout) */
   return function teardownAdmin() {
     clearInterval(tick);
-    document.removeEventListener("keydown", onKey);
     unsubs.forEach((u) => { try { if (typeof u === "function") u(); } catch (e) {} });
     btn.remove(); overlay.remove();
-    const st = $a("ycAdmStyle"); if (st) st.remove();
   };
 }
 

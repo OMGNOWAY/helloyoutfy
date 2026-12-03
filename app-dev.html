@@ -4723,49 +4723,180 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
 <audio id="audioPlayer2" preload="none"></audio>
 <div id="PDpopup">
 </div>
-<div id="devConsole">
-    <div id="consoleHeader">
-        <div class="window-controls">
-            <button class="window-btn close" onclick="DevConsole.toggle()" title="Close"></button>
-            <button class="window-btn minimize" onclick="DevConsole.minimize()" title="Minimize"></button>
-            <button class="window-btn maximize" onclick="DevConsole.maximize()" title="Maximize"></button>
-        </div>
-        <span class="console-title">Developer Console</span>
-        <span id="consoleStatus">Ready</span>
-        <button class="header-btn" onclick="DevConsole.clear()" title="Clear (Ctrl+K)">🗑️</button>
-        <button class="header-btn" onclick="DevConsole.toggle()" title="Close">✕</button>
-    </div>
+<style id="youtifyToolPanels">
+#ycAdmBtn {
+  position:fixed; left:14px; bottom:14px; z-index:99990; padding:9px 16px; border-radius:999px;
+  background:var(--tool-surface); color:var(--tool-ink); border:1px solid var(--tool-edge);
+  font:inherit; font-size:13px; font-weight:650; cursor:pointer;
+}
+#ycAdmBtn:hover { border-color:var(--tool-accent); }
+#ycAdmBtn .n { display:none; margin-left:5px; padding:2px 6px; border-radius:9px; color:var(--tool-surface); background:var(--tool-ink); }
+#ycAdmBtn.alert .n { display:inline; }
+#ycAdmOverlay.app-dialog-overlay { z-index:99991; }
+#ycAdm.app-dialog { --dialog-width:56rem; height:min(40rem, calc(100dvh - 2 * var(--dialog-gutter))); grid-template-rows:auto minmax(0,1fr); font-family:inherit; }
+#ycAdm *{box-sizing:border-box}
+#ycAdm .top .sp{flex:1}
+#ycAdm .admin-card-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:9px}
+#ycAdm .admin-card-header .dialog-card-title{margin:0}
+#ycAdm button:not(.app-dialog-close){font:inherit;font-size:13px;font-weight:600;padding:7px 11px;border-radius:12px;border:1px solid var(--layout-edge);background:var(--layout-inset-surface);color:var(--layout-ink);cursor:pointer}
+#ycAdm .app-dialog-close{font-size:20px}
+#ycAdm button:hover{background:var(--layout-active)}
+#ycAdm button.pri{background:var(--layout-control,#f3f6ff);border-color:transparent;color:var(--layout-control-ink,#172130)}
+#ycAdm button.dng:hover{color:#f87171;border-color:#f87171}
+#ycAdm button:disabled{opacity:.5;cursor:default}
+#ycAdm input[type=text],#ycAdm textarea,#ycAdm select{min-width:0;width:100%;background:var(--layout-inset-surface);color:var(--layout-ink);border:1px solid var(--layout-edge);border-radius:12px;padding:8px 10px;font:inherit;font-size:14px}
+#ycAdm textarea{min-height:70px;resize:vertical}
+#ycAdm label{display:block;font-size:12px;opacity:.65;margin:10px 0 4px}
+#ycAdm .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+#ycAdm .card{background:var(--layout-inset-surface);border:1px solid var(--layout-stroke);border-radius:12px;padding:12px}
+#ycAdm .empty{color:var(--tool-muted);padding:12px 0;font-size:13px}
+#ycAdm .person{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--layout-stroke);border-radius:12px;margin-bottom:8px}
+#ycAdm .person.stale{border-color:rgba(251,191,36,.4)}
+#ycAdm .person.restricted{border-color:rgba(239,68,68,.45)}
+#ycAdm .person .mid{flex:1;min-width:0}
+#ycAdm .person .nm{font-weight:700}
+#ycAdm .person .id{opacity:.45;font:11px ui-monospace,monospace;margin-left:6px}
+#ycAdm .person .tr{font-size:12.5px;opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ycAdm .person .meta{font-size:11.5px;opacity:.55;margin-top:2px}
+#ycAdm .person .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+#ycAdm .tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:6px;font-size:10.5px;background:rgba(255,255,255,.1)}
+#ycAdm .tag.stale,#ycAdm .tag.unknown{background:rgba(251,191,36,.2);color:#fbbf24}
+#ycAdm .tag.ok{background:rgba(34,197,94,.18);color:#4ade80}
+#ycAdm .tag.m{background:rgba(239,68,68,.2);color:#f87171}
+#ycAdm .feed{max-height:230px;overflow-y:auto}
+#ycAdm .msg{display:flex;gap:8px;padding:8px 6px;border-bottom:1px solid var(--layout-stroke)}
+#ycAdm .msg:last-child{border:none}
+#ycAdm .msg .c{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+#ycAdm .msg .c .hd{font-size:11.5px;opacity:.55;margin-bottom:2px}
+#ycAdm .msg .c img{display:block;max-width:140px;max-height:100px;border-radius:8px;margin-top:4px}
+#ycAdm .banner{border:1px solid var(--accent,#1db954);border-radius:10px;padding:10px;margin-top:10px;font-size:13px}
+#ycAdm .ycAdmLogRow{font-size:12.5px;padding:3px 2px;display:flex;gap:8px}
+#ycAdm .ycAdmLogRow .t{opacity:.45;flex-shrink:0}
+#ycAdm .updbar{display:flex;align-items:center;gap:10px;padding:10px;margin-bottom:10px;border-radius:10px;border:1px solid rgba(251,191,36,.35);background:rgba(251,191,36,.07);font-size:13px}
+#ycAdm .updbar .txt{flex:1}
+#ycAdm .ver{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:13px}
+#ycAdm .ver input[type=text]{width:90px}
+#ycAdm .ver label{display:flex;gap:6px;align-items:center;margin:0;opacity:.8}
+:is(#ycAdmBtn, #ycAdm, #devConsole) {
+  --tool-ink:var(--layout-ink,var(--text-primary)); --tool-muted:var(--layout-muted,var(--text-secondary));
+  --tool-edge:var(--layout-edge,var(--border)); --tool-inset:var(--layout-inset-surface,var(--bg-secondary));
+  --tool-surface:var(--layout-solid,var(--bg-secondary)); --tool-accent:var(--layout-focus,var(--accent));
+  --tool-active:var(--layout-active,var(--bg-hover)); --tool-error:color-mix(in srgb,#ee4657 64%,var(--tool-ink));
+  accent-color:var(--tool-accent);
+}
+#ycAdm .admin-workspace { display:grid; grid-template-columns:9.5rem minmax(0,1fr); min-height:0; }
+#ycAdm .admin-nav { display:flex; flex-direction:column; align-items:stretch; gap:5px; padding:16px 10px; border-right:1px solid var(--tool-edge); }
+#ycAdm .admin-nav button { background:transparent; border:1px solid transparent; color:var(--tool-muted); text-align:start; padding:10px 12px; }
+#ycAdm .admin-nav button:is(:hover,[aria-pressed="true"]) { color:var(--tool-ink); background:var(--tool-active); }
+#ycAdm .admin-nav button[aria-pressed="true"] { border-color:var(--tool-edge); }
+#ycAdm .admin-page[hidden] { display:none; }
+#ycAdm .admin-page { min-height:0; padding:clamp(12px,2vw,22px); }
+#ycAdm .admin-page .dialog-card { padding:clamp(14px,2vw,20px); }
+#ycAdm .dialog-card-title { font-size:1.1rem; font-weight:600; }
+#ycAdmPulse { display:flex; align-items:center; gap:6px; color:var(--tool-muted); font-size:12px; white-space:nowrap; }
+#ycAdmPulse::before, #consoleStatus::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+#ycAdm .row input[type=text] { flex:1 1 10rem; }
+#ycAdm .person .meta, #ycAdm .person .id { color:var(--tool-muted); opacity:1; }
+#ycAdm .person .nm { overflow-wrap:anywhere; }
+#ycAdm .tag { background:var(--tool-active); }
+#ycAdm .dng { color:var(--tool-error); }
+#ycAdm :is(input,select,textarea,button):focus-visible, #devConsole :focus-visible { outline:2px solid var(--tool-accent); outline-offset:2px; }
 
-    <div class="console-toolbar">
-        <button class="toolbar-btn" onclick="DevConsole.runLastCommand()">↻ Run Last</button>
-        <button class="toolbar-btn" onclick="DevConsole.copyOutput()">📋 Copy</button>
-        <div class="toolbar-separator"></div>
-        <label class="toolbar-label">
-            <input type="checkbox" id="preserveLog"> Preserve log
-        </label>
-        <label class="toolbar-label">
-            <input type="checkbox" id="catchErrors" checked=""> Catch errors
-        </label>
-    </div>
+#devConsole {
+  box-sizing:border-box; top:16px; left:16px; width:min(54rem,calc(100vw - 32px)); height:min(37rem,calc(100dvh - 32px));
+  min-width:min(21rem,calc(100vw - 32px)); min-height:min(18rem,calc(100dvh - 32px));
+  max-width:100vw; max-height:100dvh; border-radius:22px; font-family:inherit; color:var(--tool-ink);
+}
+body.big-lyrics-layout #devConsole { background:var(--layout-chat-surface,var(--layout-modal-surface)) !important; }
+body.big-lyrics-layout.performance-mode #devConsole { background:var(--tool-surface) !important; }
+#devConsole.maximized { inset:0 !important; width:100vw !important; height:100dvh !important; border-radius:0; resize:none; }
+#devConsole #consoleHeader {
+  flex:none; padding:14px 16px; gap:10px; background:transparent !important; border-bottom:1px solid var(--tool-edge);
+}
+#devConsole .console-mark { display:grid; place-items:center; width:32px; height:32px; border-radius:10px; background:var(--tool-active); color:var(--tool-accent); flex:none; }
+#devConsole svg { width:17px; height:17px; }
+#devConsole .console-title { margin:0; color:var(--tool-ink); font:inherit; font-weight:620; font-size:clamp(16px,2vw,22px); line-height:1.15; letter-spacing:-.025em; }
+#devConsole #consoleStatus { display:flex; align-items:center; gap:6px; color:var(--tool-accent); font:inherit; font-size:12px; background:none; padding:0 5px; }
+#devConsole .window-controls { display:flex; gap:3px; }
+#devConsole .console-window-action, #devConsole .console-tool-button {
+  display:inline-flex; align-items:center; justify-content:center; font:inherit; font-size:12px;
+  border:1px solid var(--tool-edge); border-radius:10px; color:var(--tool-ink); background:var(--tool-inset); cursor:pointer;
+}
+#devConsole .console-window-action { padding:0; width:32px; height:32px; border-radius:50%; }
+#devConsole .console-toolbar { gap:8px 16px; justify-content:space-between; padding:9px 16px; border-color:var(--tool-edge); background:var(--tool-inset) !important; }
+#devConsole :is(.console-actions,.console-options) { display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
+#devConsole .console-options { gap:12px; }
+#devConsole .console-tool-button { padding:6px 9px; }
+#devConsole :is(.console-window-action,.console-tool-button):hover { background:var(--tool-active); }
+#devConsole .toolbar-label { color:var(--tool-muted); }
+#devConsole .toolbar-label input { accent-color:var(--tool-accent); }
+#devConsole :is(#consoleOutput,#consoleInput,.input-prompt) { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
+#devConsole #consoleOutput { min-height:0; color:var(--tool-ink); padding:10px 16px; scrollbar-width:thin; scroll-behavior:auto; }
+#devConsole .console-entry { animation:none; }
+#devConsole :is(.syntax-string,.entry-result .entry-body) { color:var(--tool-ink); }
+#devConsole :is(.syntax-number,.syntax-null,.syntax-bigint,.tree-key,.syntax-key,.object-preview,.entry-command .entry-body,.entry-command .entry-icon,.entry-result .entry-icon,.input-prompt) { color:var(--tool-accent); }
+#devConsole :is(.syntax-boolean,.syntax-function,.syntax-symbol) { color:color-mix(in srgb,var(--tool-accent) 70%,var(--tool-ink)); }
+#devConsole :is(.syntax-regexp,.syntax-date,.syntax-promise) { color:color-mix(in srgb,#d38f33 45%,var(--tool-ink)); }
+#devConsole :is(.syntax-undefined,.syntax-weakref,.entry-stack,.welcome-message) { color:var(--tool-muted); }
+#devConsole :is(.syntax-error,.entry-error .entry-body,.entry-error .entry-icon) { color:var(--tool-error); }
+#devConsole .object-tree, #devConsole .welcome-message { border-color:var(--tool-edge); }
+#devConsole .welcome-title { color:var(--tool-ink); }
+#devConsole .console-input-area { position:relative; flex:none; padding:10px 14px; background:transparent !important; border-color:var(--tool-edge); }
+#devConsole .input-wrapper { align-items:center; padding:5px 6px 5px 12px; gap:8px; border:1px solid var(--tool-edge); border-radius:14px; background:var(--tool-inset); }
+#devConsole .input-wrapper:focus-within { border-color:var(--tool-accent); }
+#devConsole #consoleInput { min-width:0; padding:4px 0; background:transparent !important; border:0 !important; box-shadow:none !important; color:var(--tool-ink); outline:none; }
+#devConsole #consoleInput::placeholder { color:var(--tool-muted); }
+#devConsole .input-prompt { padding:0; }
+#devConsole .console-run { border:0; cursor:pointer; padding:7px 15px; border-radius:10px; font:inherit; font-size:13px; font-weight:650; background:var(--layout-control,var(--tool-accent)); color:var(--layout-control-ink,var(--bg-primary)); }
+#devConsole #consoleHints { display:block; margin:6px 0 0 3px; font-size:11px; color:var(--tool-muted); }
+#devConsole #autocompleteBox { bottom:100%; left:14px; right:14px; background:var(--tool-surface); border-color:var(--tool-edge); border-radius:12px; }
+#devConsole .autocomplete-item { color:var(--tool-ink); border-color:var(--tool-edge); }
+#devConsole .autocomplete-item:is(:hover,.selected) { background:var(--tool-active); }
+@media (max-width:620px) {
+  #ycAdm .admin-workspace { grid-template-columns:1fr; grid-template-rows:auto minmax(0,1fr); }
+  #ycAdm .admin-nav { flex-direction:row; padding:8px 12px; border-right:0; border-bottom:1px solid var(--tool-edge); }
+  #ycAdm .admin-nav button { flex:1; text-align:center; }
+  #ycAdm .person { flex-wrap:wrap; }
+  #ycAdm .person .mid { flex-basis:12rem; }
+  #devConsole:not(.maximized) { left:8px !important; top:8px !important; width:calc(100vw - 16px) !important; height:min(37rem,calc(100dvh - 16px)) !important; resize:none; }
+  #devConsole #consoleHeader { gap:6px; padding:10px; cursor:default; }
+  #devConsole .console-mark { display:none; }
+  #devConsole .console-toolbar { padding:8px 10px; }
+}
 
-    <div id="consoleOutput">
-        <div class="welcome-message">
-            <div class="welcome-title">Developer Console v3.1</div>
-            <div>Type JavaScript commands below. Use ↑↓ for history, Tab for autocomplete.</div>
-            <div style="margin-top:4px;font-size:11px;">Shortcuts: Ctrl+` to open | Ctrl+K to clear | Shift+Enter new line</div>
-        </div>
-    <div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"%cDevConsole initialized"</span> <span class="syntax-string">"color:#3fb950;font-weight:bold;"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"✅ Lyrics manager initialized"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"✅ Lyrics DB opened"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"✅ StatsManager initialized"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"Initializing folder picker integration..."</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"✅ Folder picker integration ready"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"%cDevConsole initialized"</span> <span class="syntax-string">"color:#3fb950;font-weight:bold;"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"%c🔧 Memory Profiler Loaded"</span> <span class="syntax-string">"color:#ff6b9d;font-size:14px;font-weight:bold;"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"Usage:
-  checkMemory()      - Run full analysis
-  monitorMemory(30)  - Monitor for 30 seconds"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"🎵 Youtify Music Player initialized!"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"Shortcuts: Press / for help, L for lyrics, E for effects"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"✅ Lyrics manager initialized"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"✅ Created lyrics store"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"✅ StatsManager initialized"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"✅ Lyrics DB opened"</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"Initializing folder picker integration..."</span></div></div></div><div class="console-entry entry-log"><div class="entry-content"><span class="entry-icon"></span><div class="entry-body"><span class="syntax-string">"No saved folder handle"</span></div></div></div></div>
-
-    <div class="console-input-area">
-        <div class="input-wrapper">
-            <span class="input-prompt">❯</span>
-            <textarea id="consoleInput" placeholder="Enter JavaScript command..." rows="1" spellcheck="false"></textarea>
-            <button class="input-run-btn" onclick="DevConsole.execute()">Run</button>
-        </div>
-        <div id="autocompleteBox" style="display: none;"></div>
+</style>
+<div id="devConsole" role="dialog" aria-labelledby="consoleTitle">
+  <header id="consoleHeader">
+    <span class="console-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 6 5 5-5 5m8 1h6"/></svg></span>
+    <h2 id="consoleTitle" class="console-title">Developer console</h2>
+    <span id="consoleStatus" role="status">Ready</span>
+    <div class="window-controls">
+      <button type="button" class="console-window-action" onclick="DevConsole.minimize()" title="Minimize window" aria-label="Minimize window" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 16h14"/></svg></button>
+      <button type="button" class="console-window-action" onclick="DevConsole.maximize()" title="Maximize window" aria-label="Maximize window" data-console-maximize aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14v14H5z"/></svg></button>
+      <button type="button" class="console-window-action" onclick="DevConsole.toggle()" title="Close console" aria-label="Close console" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     </div>
+  </header>
+  <div class="console-toolbar">
+    <div class="console-actions">
+      <button type="button" class="console-tool-button" onclick="DevConsole.runLastCommand()">Run last</button>
+      <button type="button" class="console-tool-button" onclick="DevConsole.copyOutput()">Copy output</button>
+      <button type="button" class="console-tool-button" onclick="DevConsole.clear()" title="Clear output (Ctrl+K)">Clear</button>
+    </div>
+    <div class="console-options">
+      <label class="toolbar-label"><input type="checkbox" id="preserveLog"> Preserve log</label>
+      <label class="toolbar-label"><input type="checkbox" id="catchErrors" checked> Catch errors</label>
+    </div>
+  </div>
+  <div id="consoleOutput" role="region" aria-label="Console output" tabindex="0"></div>
+  <div class="console-input-area">
+    <div class="input-wrapper">
+      <span class="input-prompt" aria-hidden="true">›</span>
+      <textarea id="consoleInput" aria-label="JavaScript command" aria-describedby="consoleHints" placeholder="Enter a JavaScript command…" rows="1" spellcheck="false"></textarea>
+      <button type="button" class="console-run" onclick="DevConsole.execute()">Run</button>
+    </div>
+    <small id="consoleHints">↑ ↓ history · Tab to complete · Shift+Enter for a new line</small>
+    <div id="autocompleteBox" style="display:none"></div>
+  </div>
 </div>
 
 <div class="app-dialog-overlay" id="changelogModal">
