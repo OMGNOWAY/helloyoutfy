@@ -4591,7 +4591,7 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
               </button>
             </div>
             <div class="setting-toggle-row">
-              <label class="setting-toggle-label" for="preferredLyricsSource"><span>Preferred lyrics source</span><small>Used when loading lyrics. Falls back to another provider if unavailable; song-specific choices take priority.</small></label>
+              <label class="setting-toggle-label" for="preferredLyricsSource"><span>Preferred lyrics source</span><small>Word-synced lyrics come first, then line-synced, then plain text. Your preferred source wins ties; manual song choices override this.</small></label>
               <select id="preferredLyricsSource" class="form-input" style="width:auto;max-width:100%;color-scheme:dark" onchange="window.DevSettingsPreferences?.setPreferredSource(this.value)">
                 <option value="auto">Automatic</option>
                 <option value="lrc.red">lrc.red</option>
