@@ -10895,6 +10895,14 @@ function createLyricsBackdropFallback(layers) {
   };
 }
 
+// Sample the same object-fit: cover region as the visible player artwork.
+function lyricsArtworkCrop(sourceWidth, sourceHeight, aspect, positionX = .5, positionY = .5) {
+  if (!(sourceWidth > 0 && sourceHeight > 0 && aspect > 0)) return null;
+  const width = Math.min(sourceWidth, sourceHeight * aspect);
+  const height = Math.min(sourceHeight, sourceWidth / aspect);
+  return { x: (sourceWidth - width) * positionX, y: (sourceHeight - height) * positionY, width, height };
+}
+
 const LyricsBackdrop = (() => {
   let motionEnabled = true;
   try { motionEnabled = localStorage.getItem('youtify_fullscreen_background_motion') !== 'off'; } catch {}
@@ -10917,15 +10925,73 @@ const LyricsBackdrop = (() => {
     if (!cover || !canvas || !layers.every(Boolean)) return;
 
     const showArtwork = createLyricsBackdropFallback(layers);
-    function syncArtwork() {
-      const url = cover.getAttribute('src') || '';
+    let lastKey, lastAspect = 1, lastPosition = [.5, .5], cropGeneration = 0, resizeTimer;
+    function publish(url) {
       showArtwork(url);
       if (!url && !background) return;
       background ??= createLyricsBackground(canvas, () => motionEnabled);
       background.setArtwork(url);
     }
-
+    function cropImage(img, crop) {
+      const surface = document.createElement('canvas');
+      // A bounded texture is plenty for the blurred background. Never capture
+      // the player's rounded borders, hover filter or surrounding UI.
+      const scale = Math.min(1, 512 / Math.max(crop.width, crop.height));
+      surface.width = Math.max(1, Math.round(crop.width * scale));
+      surface.height = Math.max(1, Math.round(crop.height * scale));
+      const ctx = surface.getContext('2d');
+      if (!ctx) throw new Error('Artwork crop unavailable');
+      ctx.drawImage(img, crop.x, crop.y, crop.width, crop.height, 0, 0, surface.width, surface.height);
+      return surface.toDataURL('image/png');
+    }
+    function syncArtwork() {
+      const url = cover.getAttribute('src') || '';
+      if (!url) { lastKey = undefined; cropGeneration++; publish(''); return; }
+      if (!cover.complete || !cover.naturalWidth || !cover.naturalHeight) return;
+      const style = getComputedStyle(cover);
+      const width = cover.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+      const height = cover.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0);
+      if (width > 0 && height > 0) {
+        // Keep the last visible crop while the player is hidden in Big Lyrics.
+        lastAspect = Math.round(width / height * 1000) / 1000;
+        const positions = style.objectPosition.split(/\s+/);
+        const fraction = value => value?.endsWith('%') ? Math.max(0, Math.min(1, parseFloat(value) / 100)) : value === 'left' || value === 'top' ? 0 : value === 'right' || value === 'bottom' ? 1 : .5;
+        lastPosition = [fraction(positions[0]), fraction(positions[1])];
+      }
+      const crop = lyricsArtworkCrop(cover.naturalWidth, cover.naturalHeight, lastAspect, ...lastPosition);
+      if (!crop) return;
+      const key = [url, cover.naturalWidth, cover.naturalHeight, lastAspect, ...lastPosition].join('|');
+      if (lastKey === key) return;
+      lastKey = key;
+      const generation = ++cropGeneration;
+      const fresh = () => generation === cropGeneration && cover.getAttribute('src') === url;
+      if (Math.abs(crop.width - cover.naturalWidth) < .5 && Math.abs(crop.height - cover.naturalHeight) < .5) {
+        publish(url);
+        return;
+      }
+      try { publish(cropImage(cover, crop)); }
+      catch {
+        // A displayed cross-origin image may taint the canvas. Retry with CORS;
+        // if the server forbids it, retain the original artwork fallback.
+        const source = new Image();
+        source.crossOrigin = 'anonymous';
+        source.onload = () => {
+          if (!fresh()) return;
+          try { publish(cropImage(source, crop)); } catch { publish(url); }
+        };
+        source.onerror = () => { if (fresh()) publish(url); };
+        source.src = cover.currentSrc || url;
+      }
+    }
+    function syncAfterResize() {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(syncArtwork, 120);
+    }
+    cover.addEventListener('load', syncArtwork);
+    cover.addEventListener('error', () => { lastKey = undefined; cropGeneration++; publish(''); });
     new MutationObserver(syncArtwork).observe(cover, { attributes: true, attributeFilter: ['src'] });
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(syncAfterResize).observe(cover);
+    window.addEventListener('resize', syncAfterResize);
     for (const player of [audio, audio2]) {
       for (const event of ['play', 'pause', 'ended']) player.addEventListener(event, sync);
     }
