@@ -8230,7 +8230,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
           .lyrics-container:not(.user-scrolling,.touch-scrolling,.wheel-scrolling) .lyrics-line[data-yk-line="future"]:not(:focus-visible) { opacity: 0 !important; }
           /* Completed lines stay readable but clearly recede behind the active line.
              Restore full opacity during manual scrolling or keyboard focus. */
-          .lyrics-container:not(.user-scrolling,.touch-scrolling,.wheel-scrolling) .lyrics-line[data-yk-line="past"]:not(:focus-visible) { opacity: .4 !important; }
+          .lyrics-container:not(.user-scrolling,.touch-scrolling,.wheel-scrolling) .lyrics-line[data-yk-line="past"]:not(:focus-visible):where(:not(.youtify-past-lyric)) { opacity: .4 !important; }
           .lyrics-line[data-yk-line] .lyrics-line-container,
           .lyrics-line[data-yk-line] .lyrics-word[data-yk-word] { transform: none !important; }
           .lyrics-line[data-yk-line]::before { display: none !important; }
@@ -9234,7 +9234,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     styleAmForHost(host) {
         const fullScreen = this.isBigAmHost(host);
         const embedded = host.id === 'playerEmbedLyricsContent';
-        const baseSize = fullScreen ? 'var(--full-lyrics-size, 34px)' : embedded ? '17px' : '20px';
+        const baseSize = fullScreen ? 'var(--full-lyrics-size, 34px)' : embedded ? 'clamp(15px, 4.6cqi, 20px)' : '20px';
         const plainPanel = embedded && !fullScreen;
         const size = `calc(${baseSize} * ${plainPanel ? 1 : (this.amFontScale || 1)})`;
         const spacing = `calc(${fullScreen ? 'clamp(12 * var(--full-lyrics-unit, 1px), 2.5dvh, 26 * var(--full-lyrics-unit, 1px))' : '10px'} * ${plainPanel ? 1 : (this.amSpacing || 1)})`;
@@ -9243,8 +9243,8 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         this.amEl.toggleAttribute('data-yl-mini-big', fullScreen && embedded);
         this.amEl.autoScroll = !(fullScreen && embedded && Number(host.dataset.followAfter || 0)>Date.now());
         this._miniNativeTarget = null;
-        const ink = fullScreen ? 'var(--full-lyrics-ink, #fff)' : 'var(--text-primary, #ffffff)';
-        const muted = fullScreen ? (embedded ? 'color-mix(in srgb, var(--full-lyrics-ink, #fff) 68%, transparent)' : 'color-mix(in srgb, var(--full-lyrics-ink, #fff) 40%, transparent)') : 'var(--text-secondary, #a0a0a0)';
+        const ink = fullScreen ? 'var(--full-lyrics-ink, #fff)' : embedded ? 'var(--mini-ink)' : 'var(--text-primary, #ffffff)';
+        const muted = fullScreen ? (embedded ? 'color-mix(in srgb, var(--full-lyrics-ink, #fff) 68%, transparent)' : 'color-mix(in srgb, var(--full-lyrics-ink, #fff) 40%, transparent)') : embedded ? 'var(--mini-muted)' : 'var(--text-secondary, #a0a0a0)';
         this.amEl.fontFamily = fullScreen ? 'inherit' :
             getComputedStyle(host).fontFamily || getComputedStyle(document.body).fontFamily || 'inherit';
         // Keep the word-wipe contrast explicit: pending words use muted text,
@@ -9264,7 +9264,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
         style.setProperty('--lyrics-scroll-padding-top', fullScreen ? '50%' : '8px');
         if (fullScreen) this.installFullscreenAmScroll();
         style.setProperty('--am-lyrics-highlight-radius', '7px');
-        style.setProperty('--am-lyrics-highlight-surface', fullScreen ? 'transparent' : 'rgba(var(--shadow-glow, 255,255,255), 0.12)');
+        style.setProperty('--am-lyrics-highlight-surface', fullScreen || embedded ? 'transparent' : 'rgba(var(--shadow-glow, 255,255,255), 0.12)');
     }
     installFullscreenAmScroll() {
         const el = this.amEl;
@@ -9555,10 +9555,11 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
             const text = btn.querySelector?.('[data-lyrics-fetch-label]');
             if (text) {
                 text.textContent = label;
-            } else if (btn.hasAttribute('data-icon-only')) {
+            }
+            if (btn.hasAttribute('data-icon-only')) {
                 btn.title = label;
                 btn.setAttribute('aria-label', label);
-            } else {
+            } else if (!text) {
                 btn.textContent = this.isFetching ? 'Loading…' : hasLyrics ? '↻ Refresh' : '↻ Find lyrics';
             }
             btn.setAttribute('aria-busy', String(this.isFetching));
@@ -9574,7 +9575,7 @@ ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${id
     }
     showEmpty() {
         const c = document.getElementById('lyricsContent');
-        if (c) c.innerHTML = `<div class="lyrics-empty"><div class="lyrics-empty-icon"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg></div><div>Press the "Fetch" button to get lyrics</div><div style="font-size:12px;margin-top:8px;opacity:0.7;"></div></div>`;
+        if (c) c.innerHTML = `<div class="lyrics-empty"><div class="lyrics-empty-icon"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg></div><div>Use Find lyrics to load this song’s lyrics.</div></div>`;
         this.updateFetchButtonVisibility();
     }
     showNotFound(msg = 'No lyrics found') {
