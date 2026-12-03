@@ -2067,7 +2067,67 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
 #fullLyricsSettingsDialog [hidden], #fullLyricsSourcePicker [hidden],
 #miniBigLyricsSettings[hidden], #miniBigLyricsResume[hidden] { display: none !important; }
 #fullLyricsSettingsDialog[data-mini-settings] fieldset:has(input[name="layout"]) { display: none; }
-#miniBigLyricsSettings, #miniBigLyricsResume { padding: 3px 8px; font-size: 11px; min-height: 0; }
+#playerEmbedLyricsFace {
+  container: mini-lyrics / inline-size;
+  --mini-ink: var(--layout-ink, var(--text-primary));
+  --mini-muted: var(--layout-muted, var(--text-secondary));
+  --mini-accent: var(--layout-focus, var(--accent));
+  color: var(--mini-ink);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--mini-accent) 8%, transparent), transparent 60%);
+}
+#playerEmbedLyricsFace .mini-lyrics-header {
+  display: flex; flex: none; align-items: center; justify-content: space-between;
+  gap: 4px; padding-block-end: 7px; margin-bottom: 4px;
+  border-bottom: 1px solid var(--layout-stroke, var(--border));
+}
+.mini-lyrics-title {
+  display: flex; align-items: center; gap: 8px; margin: 0; color: var(--mini-ink);
+  font: inherit; font-size: clamp(15px, 4cqi, 21px); line-height: 1.1; font-weight: 720; letter-spacing: -.035em;
+}
+.mini-lyrics-title svg { width: 18px; height: 18px; color: var(--mini-accent); }
+.mini-lyrics-actions {
+  display: flex; align-items: center; gap: 1px; min-width: 0; overflow-x: auto; scrollbar-width: none;
+  padding: 2px; border: 1px solid var(--layout-edge, var(--border)); border-radius: 999px;
+  background: var(--layout-inset-surface, var(--bg-secondary));
+}
+.mini-lyrics-action, #miniBigLyricsResume {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
+  border: 0; border-radius: 999px; background: transparent; color: var(--mini-muted);
+  font: inherit; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer;
+}
+.mini-lyrics-action { min-width: 30px; min-height: 28px; padding: 5px 7px; }
+.mini-lyrics-action svg, #miniBigLyricsResume svg { width: 16px; height: 16px; flex: none; }
+.mini-lyrics-action:disabled { opacity: .55; cursor: wait; }
+.mini-lyrics-action:is(:hover,:focus-visible):enabled { color: var(--mini-ink); background: var(--layout-active,var(--bg-hover)); }
+.mini-lyrics-action:focus-visible, #miniBigLyricsResume:focus-visible { outline: 2px solid var(--mini-accent); outline-offset: -2px; }
+.mini-lyrics-action span { display: none; }
+#miniBigLyricsResume {
+  position: absolute; z-index: 2; inset: auto 50% 8px auto; transform: translateX(50%); white-space: nowrap;
+  padding: 8px 12px; background: var(--layout-solid, var(--bg-secondary)); color: var(--mini-ink);
+  border: 1px solid var(--layout-edge, var(--border));
+}
+#playerEmbedLyricsContent :is(.lyrics-empty,.lyrics-loading,.lyrics-not-found,.lyrics-error) {
+  box-sizing: border-box; min-height: 100%; height: auto; gap: 6px; padding: 8px 12px;
+  color: var(--mini-muted); line-height: 1.35; font-size: 13px;
+}
+#playerEmbedLyricsContent .lyrics-empty-icon, #playerEmbedLyricsContent .lyrics-spinner {
+  margin: 0; color: var(--mini-accent); opacity: 1; font-size: 20px;
+}
+#playerEmbedLyricsContent .lyrics-empty-icon svg, #playerEmbedLyricsContent .lyrics-spinner { width: 22px; height: 22px; }
+#playerEmbedLyricsContent:not([data-dev-big-lyrics]) .lyrics-line {
+  color: var(--mini-muted); background: transparent; border: 0; box-shadow: none;
+  padding: 4px 6px; line-height: 1.3; font-weight: 600;
+}
+#playerEmbedLyricsContent:not([data-dev-big-lyrics]) .lyrics-line.active { color: var(--mini-ink); }
+@container mini-lyrics (min-width: 440px) {
+  .mini-lyrics-action span { display: inline; }
+  .mini-lyrics-action { padding-inline: 10px; min-height: 32px; }
+  #playerEmbedLyricsFace .mini-lyrics-header { margin-bottom: 8px; padding-block-end: 10px; }
+}
+@container mini-lyrics (max-width: 220px) {
+  .mini-lyrics-title svg { display: none; }
+  .mini-lyrics-action { min-width: 26px; padding-inline: 4px; }
+}
 #player #playerEmbedLyricsContent[data-dev-big-lyrics] {
   position: relative; touch-action: pan-y; overscroll-behavior: contain;
 }
@@ -2114,6 +2174,36 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
 #player #playerEmbedLyricsContent[data-dev-big-lyrics]:has(.lyrics-line[role="button"]):not(:has(> am-lyrics))::before {
   height: var(--full-lyrics-start-space, 16px);
 }
+
+#devLayoutCanvas .dev-add-row { display:flex; align-items:end; gap:6px; margin-bottom:8px; }
+#devLayoutCanvas .dev-add-row label { flex:1; margin:0; }
+#devLayoutCanvas [data-remove-copy][hidden], body.full-lyrics-open .layout-widget { display:none !important; }
+#devLayoutCanvas .dev-piece.selected { z-index:2147483645 !important; }
+#devLayoutCanvas .dev-panel-tools { z-index:2147483646 !important; }
+.layout-widget {
+  display:flex; flex-direction:column; padding:10px; gap:6px; overflow:auto;
+  border:1px solid var(--layout-edge,var(--border)); border-radius:var(--radius-lg,16px);
+  color:var(--layout-ink,var(--text-primary)); background:var(--layout-player-surface,var(--layout-surface,var(--bg-secondary)));
+  --pip-ink:var(--layout-ink,var(--text-primary)); accent-color:var(--layout-focus,var(--accent));
+}
+.layout-widget[data-widget="lyrics"] {
+  container:mini-lyrics / inline-size; --mini-ink:var(--pip-ink);
+  --mini-muted:var(--layout-muted,var(--text-secondary)); --mini-accent:var(--layout-focus,var(--accent));
+}
+.layout-widget .mini-lyrics-header { display:flex; align-items:center; justify-content:space-between; gap:4px; padding-bottom:4px; border-bottom:1px solid var(--layout-stroke,var(--border)); }
+.layout-widget h3 { font:inherit; font-weight:700; margin:0; }
+.layout-widget header, .layout-widget label { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.layout-widget button { color:inherit; background:var(--layout-inset-surface,var(--bg-secondary)); border:1px solid var(--layout-edge,var(--border)); border-radius:999px; padding:5px 9px; font:inherit; cursor:pointer; }
+.layout-widget[data-widget$="Button"], .layout-widget[data-widget="volume"] { flex-direction:row; align-items:center; justify-content:center; padding:3px; }
+.layout-widget[data-widget$="Button"] button { width:100%; height:100%; border:0; background:transparent; }
+.layout-widget button:is(:hover,:focus-visible,[aria-pressed="true"]) { color:var(--layout-focus,var(--accent)); background:var(--layout-hover,var(--bg-hover)); }
+.layout-widget button svg { width:20px; height:20px; vertical-align:middle; }
+.layout-widget input[type=range] { min-width:0; flex:1; }
+.layout-widget[data-widget="eq"] label span { width:6em; }
+.layout-widget[data-widget="eq"] output { min-width:3em; text-align:right; }
+.layout-widget .uq-embed-list, .layout-widget .widget-lyrics { min-height:0; flex:1; overflow:auto; }
+.widget-lyrics > am-lyrics { display:block; width:100%; height:100%; }
+.layout-widget .widget-resume:not(.show) { display:none; }
 </style>
 <div class="app" id="app">
   <aside class="sidebar" id="sidebar">
@@ -2725,14 +2815,17 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
       <!-- put the queue thing in here -->
       <div class="player-embed-stage" id="playerEmbedStage">
         <div class="player-embed-face player-embed-lyrics" id="playerEmbedLyricsFace">
-          <div class="player-embed-header">
-            <span class="player-embed-label">🎤 Lyrics</span>
-            <button id="miniBigLyricsSettings" class="btn secondary" type="button" aria-label="Big lyrics settings" title="Big lyrics settings" aria-haspopup="dialog" hidden>Settings</button>
-            <button id="miniBigLyricsResume" class="btn secondary" type="button" hidden>Resume sync</button>
-            <button class="btn secondary lyrics-fetch-btn" style="padding:2px 8px;font-size:11px;" onclick="fetchCurrentTrackLyrics()" title="Fetch lyrics for the current track">⟳ Fetch</button>
-            <button class="btn secondary lyrics-popout-btn" style="padding:2px 8px;font-size:11px;" onclick="openLyricsPopout()" title="Pop out lyrics into a floating window">⧉ Pop out</button>
+          <div class="mini-lyrics-header">
+            <h2 class="mini-lyrics-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5.5 10a6.5 6.5 0 0 0 13 0M12 17v4m-3 0h6"/></svg>Lyrics</h2>
+            <div class="mini-lyrics-actions" role="group" aria-label="Lyrics controls">
+              <button class="mini-lyrics-action lyrics-fetch-btn" type="button" data-icon-only aria-label="Find lyrics" title="Find lyrics" onclick="fetchCurrentTrackLyrics()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.4 8a7.5 7.5 0 0 1 12.4-2L20 9M4 15l2.2 3A7.5 7.5 0 0 0 18.6 16"/></svg><span data-lyrics-fetch-label>Find lyrics</span></button>
+              <button class="mini-lyrics-action lyrics-popout-btn" type="button" aria-label="Pop out lyrics" title="Pop out lyrics" onclick="openLyricsPopout()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><rect x="12" y="11" width="7" height="5" rx="1"/></svg><span>Pop out</span></button>
+              <button id="miniBigLyricsSettings" class="mini-lyrics-action" type="button" aria-label="Big Lyrics settings" title="Big Lyrics settings" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+              <button class="mini-lyrics-action" type="button" aria-label="Open Big Lyrics" title="Open Big Lyrics" onclick="openFullLyricsPlayer()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg></button>
+            </div>
           </div>
-          <div class="player-embed-lyrics-content" id="playerEmbedLyricsContent"><div class="lyrics-empty"><div class="lyrics-empty-icon"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg></div><div>Press the "Fetch" button to get lyrics</div><div style="font-size:12px;margin-top:8px;opacity:0.7;"></div></div></div>
+          <button id="miniBigLyricsResume" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v13m-5-5 5 5 5-5M5 21h14"/></svg><span>Resume sync</span></button>
+          <div class="player-embed-lyrics-content" id="playerEmbedLyricsContent"><div class="lyrics-empty"><div class="lyrics-empty-icon"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg></div><div>Use Find lyrics to load this song’s lyrics.</div></div></div>
         </div>
         <div class="player-embed-face player-embed-eq" id="playerEmbedEqFace">
           <div class="player-embed-header">
@@ -2814,7 +2907,7 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
       <button class="btn secondary lyrics-popout-btn" style="padding:2px 8px;font-size:11px;margin-right:8px;" onclick="openLyricsPopout()" title="Pop out lyrics into a floating window">⧉ Pop out</button>
       <button class="lyrics-close" aria-label="Close lyrics" onclick="toggleLyrics()">✕</button>
   </div>
-  <div class="lyrics-content" id="lyricsContent"><div class="lyrics-empty"><div class="lyrics-empty-icon"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg></div><div>Press the "Fetch" button to get lyrics</div><div style="font-size:12px;margin-top:8px;opacity:0.7;"></div></div></div>
+  <div class="lyrics-content" id="lyricsContent"><div class="lyrics-empty"><div class="lyrics-empty-icon"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg></div><div>Use Find lyrics to load this song’s lyrics.</div></div></div>
 </div>
 
 
@@ -4053,6 +4146,11 @@ body.full-lyrics-open #devLayoutRecovery { display: none !important; }
           <span class="full-lyrics-setting-switch" aria-hidden="true"></span>
         </label>
         <label class="full-lyrics-setting">
+          <span>Karaoke syllables</span>
+          <input name="karaoke" type="checkbox" role="switch">
+          <span class="full-lyrics-setting-switch" aria-hidden="true"></span>
+        </label>
+        <label class="full-lyrics-setting">
           <span>Hide past lyrics</span>
           <input id="fullLyricsSettingsHidePast" name="hidePast" type="checkbox" role="switch">
           <span class="full-lyrics-setting-switch" aria-hidden="true"></span>
@@ -4371,11 +4469,19 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
         <label><input type="radio" name="dev-editor-section" value="presets"><span>Presets</span></label>
       </div>
       <div class="dev-elements">
+        <div class="dev-add-row">
+          <label class="dev-editor-field">Add element<select data-add-type>
+            <optgroup label="Panels"><option value="lyrics">Lyrics</option><option value="eq">Equalizer</option><option value="queue">Up Next</option></optgroup>
+            <optgroup label="Controls"><option value="volume">Volume</option><option value="lyricsButton">Lyrics button</option><option value="eqButton">EQ button</option><option value="queueButton">Up Next button</option></optgroup>
+          </select></label>
+          <button class="btn secondary" type="button" data-add-copy>Add</button>
+        </div>
         <label class="dev-editor-field">Selected element<select data-element title="Arrow keys move the selected element. Shift + arrows resize."></select></label>
         <div class="dev-editor-actions">
           <button class="btn secondary" type="button" data-recover-piece>Center</button>
           <button class="btn secondary" type="button" data-front>Bring forward</button>
           <button class="btn secondary" type="button" data-visibility>Hide</button>
+          <button class="btn secondary" type="button" data-remove-copy hidden>Remove copy</button>
         </div>
         <label class="dev-snap"><input type="checkbox" data-snap> Snap to edges</label>
         <p id="devPanelHelp">Drag an element to move it. Drag its corner to resize.</p>

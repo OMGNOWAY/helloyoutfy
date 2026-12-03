@@ -247,6 +247,13 @@ function setupLayoutEditor() {
   if (!app || Object.values(nodes).some(node => !node)) return;
   launch.dataset.ready = "true";
   const handles = {};
+  const picker = dialog.querySelector('[data-add-type]');
+  const types = new Map(Array.from(picker.options, option => [option.value, option.text]));
+  const extras = new Map();
+  function extraType(id) {
+    const match = /^([a-zA-Z]+)-([1-9]\d{0,8})$/.exec(id);
+    return match && types.has(match[1]) ? match[1] : null;
+  }
   const chat = document.querySelector("#ycWorkspace");
   const track = document.querySelector("#player .player-track");
   const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
@@ -265,11 +272,16 @@ function setupLayoutEditor() {
     // Bound the complete rectangle to the actual viewport, with zero inset.
     // This also repairs layouts and presets saved with off-screen coordinates.
     const w = clamp(rect.w, .02, 1), h = clamp(rect.h, .02, 1);
-    return {x:clamp(rect.x,0,1-w), y:clamp(rect.y,0,1-h), w, h, z:clamp(Math.round(rect.z || 0),0,7), hidden:rect.hidden === true};
+    return {x:clamp(rect.x,0,1-w), y:clamp(rect.y,0,1-h), w, h, z:Math.max(0,Math.round(rect.z || 0)), hidden:rect.hidden === true};
   }
   function normalizeLayout(data) {
     if (!parts.every(([id]) => ["x","y","w","h","z"].every(prop => Number.isFinite(data?.[id]?.[prop])))) return null;
-    return Object.fromEntries(parts.map(([id]) => [id,fit(data[id])]));
+    const layout = Object.fromEntries(parts.map(([id]) => [id,fit(data[id])]));
+    for (const [id,rect] of Object.entries(data)) {
+      if (extraType(id) && ["x","y","w","h","z"].every(prop => Number.isFinite(rect?.[prop]))) layout[id] = fit(rect);
+    }
+    Object.keys(layout).sort((a,b) => layout[a].z-layout[b].z).forEach((id,z) => layout[id].z=z);
+    return layout;
   }
   function restore() {
     saved = normalizeLayout(read(storageKey) ?? read(key("pieces.v1")));
@@ -391,12 +403,33 @@ function setupLayoutEditor() {
   }
   function paint() {
     const layout = dialog.open ? draft : saved;
+    for (const [id,extra] of extras) {
+      if (layout && id in layout) continue;
+      extra.dispose();
+      nodes[id].remove(); handles[id].remove();
+      pick.querySelector('option[value="' + id + '"]').remove();
+      delete nodes[id]; delete handles[id]; extras.delete(id);
+    }
+    if (!layout || !(selected in layout)) selected = "art";
     if (!layout) { nativeLayout(true); return; }
+    for (const id of Object.keys(layout)) {
+      if (nodes[id]) continue;
+      const type = extraType(id);
+      const name = types.get(type) + " " + id.split("-")[1];
+      const node = document.createElement("section");
+      node.className = "layout-widget";
+      node.dataset.widget = type;
+      node.setAttribute("aria-label",name);
+      document.getElementById("player").append(node);
+      nodes[id] = node;
+      registerHandle(id,name);
+      extras.set(id, createLayoutWidget(node,type));
+    }
+    pick.value = selected;
     if (recovery) { const n=layout.nav; recovery.hidden = !n.hidden && n.x>=0 && n.y>=0 && n.x+n.w<=1 && n.y+n.h<=1; }
     app.removeAttribute("data-dev-panels");
     app.setAttribute("data-free-layout","");
-    for (const [id] of parts) {
-      const rect = layout[id];
+    for (const [id,rect] of Object.entries(layout)) {
       place(nodes[id],rect);
       nodes[id].toggleAttribute("data-dev-removed",rect.hidden);
       if (id==="art") { place(track,rect); track.toggleAttribute("data-dev-removed",rect.hidden); }
@@ -404,11 +437,12 @@ function setupLayoutEditor() {
       if (dialog.open) {
         place(handles[id],layout[id]);
         handles[id].hidden = rect.hidden;
-        pick.querySelector(`option[value="${id}"]`).textContent = parts.find(p=>p[0]===id)[1] + (rect.hidden ? " (removed)" : "");
+        pick.querySelector(`option[value="${id}"]`).textContent = handles[id].getAttribute("aria-label") + (rect.hidden ? " (removed)" : "");
         handles[id].classList.toggle("selected",id===selected);
       }
     }
     if (dialog.open) {
+      dialog.querySelector("[data-remove-copy]").hidden = !extras.has(selected);
       visibility.textContent = layout[selected].hidden ? "Show" : "Hide";
       dialog.querySelector("[data-front]").disabled = layout[selected].hidden;
     }
@@ -439,7 +473,7 @@ function setupLayoutEditor() {
     markEdited();
     paint();
   }
-  for (const [id,label] of parts) {
+  function registerHandle(id,label) {
     nodes[id].dataset.layoutPiece = id;
     pick.add(new Option(label,id));
     const handle = document.createElement("div");
@@ -485,6 +519,25 @@ function setupLayoutEditor() {
       change(id,draft[id],delta[0]*8,delta[1]*8,e.shiftKey);
     };
   }
+  for (const [id,label] of parts) registerHandle(id,label);
+  dialog.querySelector("[data-add-copy]").onclick = () => {
+    const type = picker.value;
+    let number = 1;
+    while (draft[type + "-" + number]) number++;
+    const id = type + "-" + number;
+    const control = type.endsWith("Button");
+    const v = viewport();
+    const w = Math.min(.9, (control ? 50 : type === "volume" ? 200 : 330)/v.w);
+    const h = Math.min(.85, (control || type === "volume" ? 50 : 250)/v.h);
+    const offset = ((number-1)%5)*.025;
+    draft[id] = fit({x:(1-w)/2+offset,y:(1-h)/2+offset,w,h,z:Math.max(...Object.values(draft).map(r=>r.z))+1});
+    selected = id;
+    markEdited(); paint(); handles[id].focus({preventScroll:true});
+  };
+  dialog.querySelector("[data-remove-copy]").onclick = () => {
+    if (!extras.has(selected)) return;
+    delete draft[selected]; selected="art"; markEdited(); paint();
+  };
   if (chat) chat.dataset.layoutPiece="content";
   const openEditor = () => {
     if (dialog.open) return;
@@ -533,8 +586,9 @@ function setupLayoutEditor() {
   };
   dialog.querySelector("[data-front]").onclick = () => {
     const previous=draft[selected].z;
-    for (const [id] of parts) if (draft[id].z>previous) draft[id].z--;
-    draft[selected].z=parts.length-1;
+    const front = Math.max(...Object.values(draft).map(rect=>rect.z));
+    for (const rect of Object.values(draft)) if (rect.z>previous) rect.z--;
+    draft[selected].z=front;
     markEdited(); paint();
   };
   const moveToolbar = toolbar.querySelector("[data-toolbar]");
