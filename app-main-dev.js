@@ -7097,6 +7097,7 @@ class UnifiedLyricsManager {
         this.isFetching = false; this.isLoading = false; this.pendingTrackChange = false;
     }
     hasSyncedLyrics() {
+        if (this.currentSource === 'imported-ttml') return !!this.parsedLines?.some(line => !line.unsynced);
         if (this.currentSource === 'amlyrics' && this.amEl?.cachedIsUnsynced) return false;
         return ['amlyrics', 'saved-amlyrics', 'spotify', 'musix', 'imported-lrc'].includes(this.currentSource);
     }
@@ -7197,7 +7198,7 @@ class UnifiedLyricsManager {
             el.availableSources = [{ lines: el.lyrics, source: el.lyricsSource, songwriters: el.songwriters, contributors: snapshot.contributors }];
             el.currentSourceIndex = 0;
             // Saved lyrics display immediately. Look up alternatives only if needed.
-            el.hasFetchedAllProviders = ['imported-lrc', 'imported-text'].includes(data.source);
+            el.hasFetchedAllProviders = ['imported-lrc', 'imported-text', 'imported-ttml'].includes(data.source);
             el.cachedIsUnsynced = snapshot.unsynced;
             this.currentSource = 'amlyrics';
             this.amActive = true;
@@ -8003,21 +8004,71 @@ class UnifiedLyricsManager {
         if (lines.length > 5000) throw new Error('This file has too many lyric lines (maximum 5000).');
         return { source: 'imported-text', lines: lines.map((text, index) => ({ text, index, unsynced: true })) };
     }
-    async importLyricsFile(file) {
+    chooseLyricsFile() {
         const track = queue[currentTrackIndex];
         if (!track) { toast('Play a song before importing its lyrics'); return; }
+        const picker = document.createElement('input');
+        picker.type = 'file';
+        picker.accept = '.ttml,.xml,.lrc,.txt,application/ttml+xml';
+        picker.onchange = () => {
+            if (picker.files[0]) void this.importLyricsFile(picker.files[0], track);
+        };
+        picker.click();
+    }
+
+    async parseLocalTTML(content) {
+        const xml = new DOMParser().parseFromString(content, 'application/xml');
+        if (xml.documentElement.localName !== 'tt' || xml.getElementsByTagName('parsererror').length) {
+            throw new Error('Choose a valid TTML lyrics file.');
+        }
+        const paragraphs = xml.getElementsByTagNameNS('*', 'p');
+        if (paragraphs.length > 5000) throw new Error('This file has too many lyric lines (maximum 5000).');
+        // The renderer reads TTML elements by tag name. Accept prefixed TTML too.
+        const namespace = xml.documentElement.namespaceURI;
+        for (const node of Array.from(xml.getElementsByTagNameNS(namespace, '*'))) {
+            if (!node.prefix) continue;
+            const element = xml.createElementNS(namespace, node.localName);
+            for (const attr of node.attributes) element.setAttributeNS(attr.namespaceURI, attr.name, attr.value);
+            if (node === xml.documentElement) element.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns', namespace);
+            while (node.firstChild) element.appendChild(node.firstChild);
+            node.replaceWith(element);
+        }
+        await loadAmLyrics();
+        const renderer = customElements.get('am-lyrics');
+        const parsed = renderer.parseTTML(new XMLSerializer().serializeToString(xml));
+        const raw = parsed?.lines?.filter(line => line.text.some(word => word.text?.trim())) || [];
+        if (!raw.length) throw new Error('No lyric lines found in this TTML file.');
+        const unsynced = raw.every(line => !line.timestamp && !line.endtime);
+        const amData = { version: 1, source: 'Local TTML', songwriters: parsed.songwriters || '', unsynced, lines: raw };
+        const lines = this.amLinesToParsed(raw);
+        if (unsynced) lines.forEach(line => { line.unsynced = true; });
+        return { source: 'imported-ttml', lines, amData };
+    }
+
+    async importLyricsFile(file, track = queue[currentTrackIndex]) {
+        if (!track) { toast('Play a song before importing its lyrics'); return; }
         if (!file || file.size > 1024 * 1024) { toast('Choose a lyrics file smaller than 1 MB'); return; }
+        const request = this.lyricsImportRequest = (this.lyricsImportRequest || 0) + 1;
         try {
-            const imported = this.parseLocalLyrics(await file.text());
+            const content = await file.text();
+            const isTTML = /\.(?:ttml|xml)$/i.test(file.name || '') || /^\s*(?:<\?xml\b|<(?:[\w-]+:)?tt[\s>])/i.test(content);
+            const imported = isTTML ? await this.parseLocalTTML(content) : this.parseLocalLyrics(content);
+            if (request !== this.lyricsImportRequest) return;
             if (!this.isCurrentLyricsTrack(track)) { toast('The song changed. Import again for the current song.'); return; }
             this.cancelLyricsFetch();
-            this.currentSource = imported.source; this.parsedLines = imported.lines;
-            this.currentLyrics = imported.lines; this.currentLineIndex = -1;
+            const generation = this.trackLoadGeneration;
+            const key = this.getLyricsTrackId(track);
+            this.lyricPreloads?.get(key)?.controller.abort();
+            this.lyricPreloads?.delete(key);
+            const data = { lyrics: imported.lines, parsedLines: imported.lines, source: imported.source, amData: imported.amData };
+            data.amData = this.toAmDisplayData(data);
+            await this.rememberLyrics(track, data);
+            if (generation !== this.trackLoadGeneration || !this.isCurrentLyricsTrack(track)) return;
             this.isOpen = true;
-            this.loadAmOffset(track);
-            await this.renderCachedLyrics({ lyrics: imported.lines, parsedLines: imported.lines, source: imported.source }, track);
-            toast('Lyrics imported for ' + (track.title || 'this song'));
-        } catch (error) { toast('Could not import lyrics: ' + error.message); }
+            this.loadCachedLyrics(data);
+            await this.renderCachedLyrics(data, track, generation);
+            if (generation === this.trackLoadGeneration && this.isCurrentLyricsTrack(track)) toast('Lyrics imported for ' + (track.title || 'this song'));
+        } catch (error) { if (request === this.lyricsImportRequest) toast('Could not import lyrics: ' + error.message); }
     }
 
     async cacheAndRender(lyrics, source, track) {
@@ -8055,7 +8106,7 @@ class UnifiedLyricsManager {
         container.dataset.lyricsRevision = String(this.renderRevision = (this.renderRevision || 0) + 1);
         container.innerHTML = `
 <div class="lyrics-source-heading" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid var(--border);">
-<span style="font-size:12px;color:var(--text-muted);">Source: <span class="lyrics-source-label">${({spotify:'Spotify', musix:'Musix', genius:'Genius', 'saved-amlyrics':'am-lyrics (saved)', 'saved-amlyrics-text':'am-lyrics (saved)', 'imported-lrc':'Local LRC', 'imported-text':'Local text'})[this.currentSource] || 'Lyrics'}</span></span>${badge}
+<span style="font-size:12px;color:var(--text-muted);">Source: <span class="lyrics-source-label">${({spotify:'Spotify', musix:'Musix', genius:'Genius', 'saved-amlyrics':'am-lyrics (saved)', 'saved-amlyrics-text':'am-lyrics (saved)', 'imported-ttml':'Local TTML', 'imported-lrc':'Local LRC', 'imported-text':'Local text'})[this.currentSource] || 'Lyrics'}</span></span>${badge}
 </div>
 <div class="lyrics-tools"><input class="lyrics-find" type="search" placeholder="Find a line…" aria-label="Find a lyric line" oninput="lyricsManager.filterLyrics(this)"><span class="lyrics-mode">${this.hasSyncedLyrics() ? 'Synced · click a line to seek' : 'Plain lyrics · timing unavailable'}</span></div>
 ${this.parsedLines.map((line, idx) => `<div class="lyrics-line" data-index="${idx}" ${!this.hasSyncedLyrics() ? '' : `role="button" tabindex="0" aria-label="Seek to line ${idx + 1}" onclick="lyricsManager.seekToLine(${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();lyricsManager.seekToLine(${idx})}"`}><span class="moveitalittle">${this.escapeHtml(line.text)}</span></div>`).join('')}`;

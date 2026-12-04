@@ -4122,6 +4122,9 @@ body.big-lyrics-layout #app > #ycWorkspace { overflow: hidden; }
       </section>
       <section class="dialog-card full-lyrics-settings-section" aria-labelledby="fullLyricsSettingsLyrics">
         <h3 class="dialog-card-title" id="fullLyricsSettingsLyrics" tabindex="-1">Lyrics</h3>
+        <div class="dialog-actions">
+          <button type="button" class="btn secondary" onclick="lyricsManager?.chooseLyricsFile()">Import lyrics</button>
+        </div>
         <div>
           <div class="full-lyrics-setting-stepper">
             <span id="fullLyricsFontLabel">Text size</span>
@@ -4598,6 +4601,10 @@ body.big-lyrics-layout #sidecarDialog :is(.sidecar-error, [data-action="delete"]
               <button class="toggle-slider" id="performanceModeBtn" type="button" role="switch" aria-labelledby="performanceModeBtnLabel" aria-checked="false" onclick="togglePerformanceMode()">
                 <span class="slider-thumb"></span>
               </button>
+            </div>
+            <div class="setting-toggle-row">
+              <span class="setting-toggle-label"><span>Local lyrics</span><small>Attach a TTML, LRC, or text file to the current song.</small></span>
+              <button type="button" class="btn secondary" onclick="lyricsManager?.chooseLyricsFile()">Import lyrics</button>
             </div>
             <div class="setting-toggle-row">
               <label class="setting-toggle-label" for="preferredLyricsSource"><span>Preferred lyrics source</span><small>Word-synced lyrics come first, then line-synced, then plain text. Your preferred source wins ties; manual song choices override this.</small></label>
